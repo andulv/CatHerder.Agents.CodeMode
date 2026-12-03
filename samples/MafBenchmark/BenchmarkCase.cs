@@ -36,15 +36,44 @@ public sealed class CallLedger
     }
 }
 
-public sealed record TurnScore(bool Correct, string? Reason);
-public sealed record CaseScore(bool Correct, int CorrectTurns, int TotalTurns, string[] MissingCalls, int DecoyCalls, int ProhibitedRepeatCalls);
+public sealed record TurnScore(
+    bool Correct, string? Reason,
+    bool FormatCompliant, bool SemanticCorrect, string? SemanticReason);
+public sealed record TurnOperationalScore(bool Correct, string[] MissingCalls, int DecoyCalls,
+    int ProhibitedRepeatCalls, string[] Calls);
+public sealed record CaseScore(
+    bool Correct, int CorrectTurns, int TotalTurns,
+    bool StrictAnswerCorrect, int StrictCorrectTurns,
+    bool SemanticCorrect, int SemanticCorrectTurns,
+    bool OperationalCorrect,
+    string[] MissingCalls, int DecoyCalls, int ProhibitedRepeatCalls);
 
 public static class BenchmarkScoring
 {
     public static TurnScore ScoreTurn(string answer, string expectedJson)
     {
+        var strict = TryParseWholeJson(answer, out var strictJson);
+        using var expected = JsonDocument.Parse(expectedJson);
+        var strictCorrect = strict && Equal(strictJson, expected.RootElement);
+        var strictReason = strictCorrect ? null : !strict
+            ? "Answer is not a single valid JSON value."
+            : "JSON differs from the expected result.";
+
+        var candidates = ExtractJsonValues(answer).ToArray();
+        var semantic = candidates.Length == 1 && Equal(candidates[0].Element, expected.RootElement);
+        var semanticReason = semantic ? null : candidates.Length == 0
+            ? "No JSON value was found."
+            : candidates.Length > 1
+                ? "Multiple JSON values make the answer ambiguous."
+                : "JSON differs from the expected result.";
+        foreach (var candidate in candidates) candidate.Document.Dispose();
+        return new(strictCorrect, strictReason, strict, semantic, semanticReason);
+    }
+
+    private static bool TryParseWholeJson(string answer, out JsonElement value)
+    {
         var s = answer.Trim();
-        // Accept a single Markdown JSON fence, but not arbitrary prose or substring matches.
+        // A single Markdown JSON fence remains strict-format compliant, for continuity.
         if (s.StartsWith("```", StringComparison.Ordinal) && s.EndsWith("```", StringComparison.Ordinal))
         {
             var newline = s.IndexOf('\n');
@@ -52,12 +81,55 @@ public static class BenchmarkScoring
         }
         try
         {
-            using var actual = JsonDocument.Parse(s);
-            using var expected = JsonDocument.Parse(expectedJson);
-            return Equal(actual.RootElement, expected.RootElement)
-                ? new(true, null) : new(false, "JSON differs from the expected result.");
+            using var document = JsonDocument.Parse(s);
+            value = document.RootElement.Clone();
+            return true;
         }
-        catch (JsonException) { return new(false, "Answer is not a single valid JSON value."); }
+        catch (JsonException)
+        {
+            value = default;
+            return false;
+        }
+    }
+
+    private static IEnumerable<(JsonDocument Document, JsonElement Element)> ExtractJsonValues(string text)
+    {
+        for (var start = 0; start < text.Length; start++)
+        {
+            if (text[start] is not ('{' or '[')) continue;
+            var depth = 0;
+            var inString = false;
+            var escaped = false;
+            for (var end = start; end < text.Length; end++)
+            {
+                var ch = text[end];
+                if (inString)
+                {
+                    if (escaped) escaped = false;
+                    else if (ch == '\\') escaped = true;
+                    else if (ch == '"') inString = false;
+                    continue;
+                }
+                if (ch == '"') inString = true;
+                else if (ch is '{' or '[') depth++;
+                else if (ch is '}' or ']')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        JsonDocument? document = null;
+                        try { document = JsonDocument.Parse(text[start..(end + 1)]); }
+                        catch (JsonException) { }
+                        if (document is not null)
+                        {
+                            yield return (document, document.RootElement);
+                            start = end;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     private static bool Equal(JsonElement actual, JsonElement expected)
@@ -80,6 +152,20 @@ public static class BenchmarkScoring
         }
     }
 
+    public static TurnOperationalScore ScoreTurnOperations(BenchmarkCase scenario, int turnIndex,
+        IReadOnlyList<string> calls)
+    {
+        IReadOnlyList<string> required = scenario.Turns.Count == 1 || turnIndex == 0
+            ? scenario.RequiredCalls : [];
+        var missing = required.Except(calls, StringComparer.Ordinal).ToArray();
+        var decoys = calls.Count(x => x.StartsWith("decoy:", StringComparison.Ordinal));
+        var repeats = scenario.Name == "failures"
+            ? calls.GroupBy(x => x).Sum(g => Math.Max(0, g.Count() - 1)) : 0;
+        var prohibitedSessionCalls = scenario.Name == "session" && turnIndex > 0 ? calls.Count : 0;
+        return new(missing.Length == 0 && decoys == 0 && repeats == 0 && prohibitedSessionCalls == 0,
+            missing, decoys, repeats + prohibitedSessionCalls, calls.ToArray());
+    }
+
     public static CaseScore Score(BenchmarkCase scenario, IReadOnlyList<TurnScore> turns)
     {
         var calls = scenario.Ledger.Calls;
@@ -87,8 +173,13 @@ public static class BenchmarkScoring
         var decoys = calls.Count(x => x.StartsWith("decoy:", StringComparison.Ordinal));
         var repeats = scenario.Name is "session" or "failures"
             ? calls.GroupBy(x => x).Sum(g => Math.Max(0, g.Count() - 1)) : 0;
-        var correct = turns.Count(x => x.Correct);
-        return new(correct == scenario.Turns.Count && turns.Count == scenario.Turns.Count && missing.Length == 0 && decoys == 0 && repeats == 0,
-            correct, scenario.Turns.Count, missing, decoys, repeats);
+        var strictCorrectTurns = turns.Count(x => x.Correct);
+        var semanticCorrectTurns = turns.Count(x => x.SemanticCorrect);
+        var strictCorrect = strictCorrectTurns == scenario.Turns.Count && turns.Count == scenario.Turns.Count;
+        var semanticCorrect = semanticCorrectTurns == scenario.Turns.Count && turns.Count == scenario.Turns.Count;
+        var operationalCorrect = missing.Length == 0 && decoys == 0 && repeats == 0;
+        return new(strictCorrect && operationalCorrect, strictCorrectTurns, scenario.Turns.Count,
+            strictCorrect, strictCorrectTurns, semanticCorrect, semanticCorrectTurns, operationalCorrect,
+            missing, decoys, repeats);
     }
 }

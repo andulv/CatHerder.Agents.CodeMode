@@ -9,7 +9,7 @@ using OpenAI;
 if (args.Length > 0 && args[0] is "--help" or "-h")
 {
     Console.WriteLine("""
-        Usage: dotnet run --project samples/MafBenchmark -- [all|SCENARIO] [compare|off|only|on] [--repeat N] [--out PATH] [--verbose] [--max-requests N]
+        Usage: dotnet run --project samples/MafBenchmark -- [all|SCENARIO] [compare|off|off-concurrent|only|on] [--repeat N] [--out PATH] [--verbose] [--max-requests N]
         Use --list to list scenarios or --self-test to run known-correct scripts without credentials.
         Default: all compare, one repetition, maximum 20 model requests per run.
         Environment: OPENAI_API_KEY, OPENAI_CHAT_MODEL_NAME, OPENAI_BASE_URL (optional), DJS_WASM (optional).
@@ -51,8 +51,8 @@ var scenarioName = args.FirstOrDefault() ?? "all";
 var modeName = args.Length > 1 ? args[1] : "compare";
 if (scenarioName != "all" && !Scenarios.Names.Contains(scenarioName))
     throw new ArgumentException("Unknown scenario. Use --list.");
-if (modeName is not ("compare" or "off" or "only" or "on"))
-    throw new ArgumentException("Mode must be compare, off, only or on.");
+if (modeName is not ("compare" or "off" or "off-concurrent" or "only" or "on"))
+    throw new ArgumentException("Mode must be compare, off, off-concurrent, only or on.");
 var repetitions = 1;
 var maxRequests = 20;
 var verbose = false;
@@ -90,7 +90,7 @@ var transport = standard ? "responses" : "chat-completions";
 #pragma warning disable OPENAI001 // Responses adapter is experimental in the pinned packages.
 IChatClient NewClient() => standard ? client.GetResponsesClient().AsIChatClient(model) : client.GetChatClient(model).AsIChatClient();
 #pragma warning restore OPENAI001
-using var runtime = modeName == "off" ? null : new DjsRuntime(FindWasm());
+using var runtime = modeName is "off" or "off-concurrent" ? null : new DjsRuntime(FindWasm());
 var scenarios = scenarioName == "all" ? Scenarios.Names : [scenarioName];
 var results = new List<BenchmarkResult>();
 var started = DateTimeOffset.UtcNow;
@@ -104,8 +104,13 @@ try
     {
         // Alternate order to reduce systematic warm-up/cache bias.
         var modes = modeName == "compare"
-            ? (r % 2 == 1 ? new[] { CodeModeMode.Off, CodeModeMode.Only } : [CodeModeMode.Only, CodeModeMode.Off])
-            : [Enum.Parse<CodeModeMode>(modeName, true)];
+            ? ((r % 3) switch
+            {
+                1 => new[] { "Off", "OffConcurrent", "Only" },
+                2 => ["OffConcurrent", "Only", "Off"],
+                _ => ["Only", "Off", "OffConcurrent"]
+            })
+            : [BenchmarkMode(modeName)];
         foreach (var mode in modes)
         {
             cancellation.Token.ThrowIfCancellationRequested();
@@ -137,13 +142,19 @@ foreach (var group in results.GroupBy(x => x.Mode))
 }
 return results.All(x => x.Score.Correct && x.Error is null) ? 0 : 1;
 
+static string BenchmarkMode(string name) => name switch
+{
+    "off" => "Off", "off-concurrent" => "OffConcurrent",
+    "only" => "Only", "on" => "On", _ => throw new ArgumentOutOfRangeException(nameof(name))
+};
+
 void Save()
 {
     var path = Path.GetFullPath(outputPath!);
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new
     {
-        schemaVersion = 1, model, transport, started, repetitions, maxRequests, results
+        schemaVersion = 2, model, transport, started, repetitions, maxRequests, results
     }, new JsonSerializerOptions { WriteIndented = true }));
     File.Move(path + ".tmp", path, overwrite: true);
 }

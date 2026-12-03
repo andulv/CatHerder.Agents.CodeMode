@@ -8,5 +8,6 @@
   <Folder Name="/samples/">
     <Project Path="samples/MafConsole/MafConsole.csproj" />
     <Project Path="samples/MafBenchmark/MafBenchmark.csproj" />
+    <Project Path="samples/MafImageSmoke/MafImageSmoke.csproj" />
   </Folder>
 </Solution>

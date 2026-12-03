@@ -1,0 +1,520 @@
+[
+  {
+    "run": "maf-qwen-discovery",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Only",
+    "count": 5,
+    "strictOperationalPass": 5,
+    "semanticPass": 5,
+    "operationalPass": 5,
+    "requestsTotal": 19,
+    "secondsMedianSuccessful": 12.7565288,
+    "secondsRangeSuccessful": [
+      8.6307457,
+      26.2414314
+    ]
+  },
+  {
+    "run": "maf-gpt6-luna-parallel",
+    "model": "gpt-6-luna",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 7.9880089,
+    "secondsRangeSuccessful": [
+      7.947578,
+      10.3405597
+    ]
+  },
+  {
+    "run": "maf-gpt6-luna-parallel",
+    "model": "gpt-6-luna",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 6.7407566,
+    "secondsRangeSuccessful": [
+      6.6196149,
+      7.0122384
+    ]
+  },
+  {
+    "run": "maf-gpt6-luna-parallel",
+    "model": "gpt-6-luna",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 6,
+    "secondsMedianSuccessful": 3.5583044,
+    "secondsRangeSuccessful": [
+      3.5477677,
+      4.9049088
+    ]
+  },
+  {
+    "run": "maf-qwen-parallel",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 14.1428311,
+    "secondsRangeSuccessful": [
+      14.134587,
+      18.159913
+    ]
+  },
+  {
+    "run": "maf-qwen-parallel",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 13.0935936,
+    "secondsRangeSuccessful": [
+      13.0216757,
+      13.2080323
+    ]
+  },
+  {
+    "run": "maf-qwen-parallel",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 13,
+    "secondsMedianSuccessful": 12.5892586,
+    "secondsRangeSuccessful": [
+      11.568093,
+      17.6878692
+    ]
+  },
+  {
+    "run": "maf-glm-parallel",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 12,
+    "secondsMedianSuccessful": 6.3681172,
+    "secondsRangeSuccessful": [
+      5.8794021,
+      6.8568323
+    ]
+  },
+  {
+    "run": "maf-glm-parallel",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 0,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 12,
+    "secondsMedianSuccessful": null,
+    "secondsRangeSuccessful": null
+  },
+  {
+    "run": "maf-glm-parallel",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 2,
+    "operationalPass": 3,
+    "requestsTotal": 6,
+    "secondsMedianSuccessful": 2.2303489499999998,
+    "secondsRangeSuccessful": [
+      2.0063445,
+      2.4543534
+    ]
+  },
+  {
+    "run": "maf-glm-orders",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 3.7350511,
+    "secondsRangeSuccessful": [
+      3.1734908,
+      3.7827257
+    ]
+  },
+  {
+    "run": "maf-glm-orders",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 3.0711214,
+    "secondsRangeSuccessful": [
+      2.9458484,
+      3.3777074
+    ]
+  },
+  {
+    "run": "maf-glm-orders",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 3.8784309,
+    "secondsRangeSuccessful": [
+      3.457058,
+      4.2998038
+    ]
+  },
+  {
+    "run": "maf-deepseek-failures",
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 0,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": null,
+    "secondsRangeSuccessful": null
+  },
+  {
+    "run": "maf-deepseek-failures",
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 0,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": null,
+    "secondsRangeSuccessful": null
+  },
+  {
+    "run": "maf-deepseek-failures",
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 7,
+    "secondsMedianSuccessful": 2.0299342,
+    "secondsRangeSuccessful": [
+      2.0127118,
+      2.0471566
+    ]
+  },
+  {
+    "run": "maf-qwen-failures",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 11.116055,
+    "secondsRangeSuccessful": [
+      10.2886639,
+      11.6726629
+    ]
+  },
+  {
+    "run": "maf-qwen-failures",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 8.615726,
+    "secondsRangeSuccessful": [
+      7.6790886,
+      10.1547887
+    ]
+  },
+  {
+    "run": "maf-qwen-failures",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 8.5333402,
+    "secondsRangeSuccessful": [
+      6.1688813,
+      9.1120194
+    ]
+  },
+  {
+    "run": "maf-qwen-session",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Off",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 2,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 15.7500992,
+    "secondsRangeSuccessful": [
+      7.0651203,
+      24.4350781
+    ]
+  },
+  {
+    "run": "maf-qwen-session",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "OffConcurrent",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 4.9531902,
+    "secondsRangeSuccessful": [
+      4.9145795,
+      6.7575761
+    ]
+  },
+  {
+    "run": "maf-qwen-session",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "Only",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 14,
+    "secondsMedianSuccessful": 7.7171696,
+    "secondsRangeSuccessful": [
+      7.2694034,
+      34.6948332
+    ]
+  },
+  {
+    "run": "pi-qwen-discovery",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "off",
+    "count": 5,
+    "strictOperationalPass": 3,
+    "semanticPass": 5,
+    "operationalPass": 5,
+    "requestsTotal": 20,
+    "secondsMedianSuccessful": 5.114305406998028,
+    "secondsRangeSuccessful": [
+      3.366956713995023,
+      7.795084915000189
+    ]
+  },
+  {
+    "run": "pi-qwen-discovery",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "only",
+    "count": 5,
+    "strictOperationalPass": 2,
+    "semanticPass": 2,
+    "operationalPass": 2,
+    "requestsTotal": 11,
+    "secondsMedianSuccessful": 6.583986963501957,
+    "secondsRangeSuccessful": [
+      6.056299369003682,
+      7.111674558000232
+    ]
+  },
+  {
+    "run": "pi-qwen-all",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "off",
+    "count": 7,
+    "strictOperationalPass": 6,
+    "semanticPass": 6,
+    "operationalPass": 7,
+    "requestsTotal": 23,
+    "secondsMedianSuccessful": 7.476137926001684,
+    "secondsRangeSuccessful": [
+      4.972280182999384,
+      13.914766681999026
+    ]
+  },
+  {
+    "run": "pi-qwen-all",
+    "model": "qwen3.8-flash-next-iq3_s",
+    "mode": "only",
+    "count": 7,
+    "strictOperationalPass": 7,
+    "semanticPass": 7,
+    "operationalPass": 7,
+    "requestsTotal": 27,
+    "secondsMedianSuccessful": 9.763628699998662,
+    "secondsRangeSuccessful": [
+      8.394531874000677,
+      14.439068270999996
+    ]
+  },
+  {
+    "run": "pi-glm-all",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "off",
+    "count": 7,
+    "strictOperationalPass": 7,
+    "semanticPass": 7,
+    "operationalPass": 7,
+    "requestsTotal": 24,
+    "secondsMedianSuccessful": 30.052859729501506,
+    "secondsRangeSuccessful": [
+      2.8691267409994907,
+      99.35731365099855
+    ],
+    "note": "Post-processed failures retry accounting after Pi runner fix: 7 calls with distinct node arguments are operationally valid; strict answers were correct."
+  },
+  {
+    "run": "pi-glm-all",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "only",
+    "count": 7,
+    "strictOperationalPass": 7,
+    "semanticPass": 7,
+    "operationalPass": 7,
+    "requestsTotal": 21,
+    "secondsMedianSuccessful": 8.918516498501049,
+    "secondsRangeSuccessful": [
+      5.314271713999915,
+      55.40687928400075
+    ],
+    "note": "Post-processed failures retry accounting after Pi runner fix: 7 calls with distinct node arguments are operationally valid; strict answers were correct."
+  },
+  {
+    "run": "pi-glm-failures",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 2.8436542769959487,
+    "secondsRangeSuccessful": [
+      2.5845708529996045,
+      3.3616966049994517
+    ]
+  },
+  {
+    "run": "pi-glm-failures",
+    "model": "accounts/fireworks/models/glm-5p3-flash",
+    "mode": "only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 2,
+    "operationalPass": 2,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 23.276315793500544,
+    "secondsRangeSuccessful": [
+      4.111069755999779,
+      42.44156183100131
+    ]
+  },
+  {
+    "run": "pi-deepseek-failures",
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+    "mode": "off",
+    "count": 3,
+    "strictOperationalPass": 3,
+    "semanticPass": 3,
+    "operationalPass": 3,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 2.823629043996334,
+    "secondsRangeSuccessful": [
+      2.7222817540023243,
+      3.1865408220037352
+    ]
+  },
+  {
+    "run": "pi-deepseek-failures",
+    "model": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+    "mode": "only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 3,
+    "operationalPass": 2,
+    "requestsTotal": 9,
+    "secondsMedianSuccessful": 2.4283550690015545,
+    "secondsRangeSuccessful": [
+      2.0162795780051965,
+      2.8404305599979125
+    ]
+  },
+  {
+    "run": "pi-gpt6-luna-all",
+    "model": "gpt-6-luna",
+    "mode": "off",
+    "count": 7,
+    "strictOperationalPass": 7,
+    "semanticPass": 7,
+    "operationalPass": 7,
+    "requestsTotal": 23,
+    "secondsMedianSuccessful": 3.177830394997727,
+    "secondsRangeSuccessful": [
+      1.6650037260042154,
+      4.690749182002037
+    ]
+  },
+  {
+    "run": "pi-gpt6-luna-all",
+    "model": "gpt-6-luna",
+    "mode": "only",
+    "count": 7,
+    "strictOperationalPass": 6,
+    "semanticPass": 6,
+    "operationalPass": 7,
+    "requestsTotal": 25,
+    "secondsMedianSuccessful": 3.2823414930026047,
+    "secondsRangeSuccessful": [
+      2.8123758799993084,
+      4.131735255999956
+    ]
+  },
+  {
+    "run": "pi-gpt6-luna-large-results",
+    "model": "gpt-6-luna",
+    "mode": "only",
+    "count": 3,
+    "strictOperationalPass": 2,
+    "semanticPass": 2,
+    "operationalPass": 3,
+    "requestsTotal": 6,
+    "secondsMedianSuccessful": 1.6713259365023987,
+    "secondsRangeSuccessful": [
+      1.6698863740020897,
+      1.6727654990027077
+    ]
+  }
+]

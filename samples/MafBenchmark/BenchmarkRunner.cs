@@ -8,11 +8,15 @@ using Microsoft.Extensions.AI;
 
 namespace MafBenchmark;
 
-public sealed record BenchmarkAnswer(string Answer, TurnScore Score);
+public sealed record BenchmarkAnswer(string Answer, TurnScore Score, TurnOperationalScore Operations);
+public sealed record BenchmarkFunctionCall(string Name, string Arguments);
+public sealed record BenchmarkFunctionResult(string Preview, int Length, bool IsError);
+public sealed record BenchmarkRequestTrace(int Request, IReadOnlyList<BenchmarkFunctionCall> Calls,
+    IReadOnlyList<BenchmarkFunctionResult> Results, long ModelVisibleResultChars);
 public sealed record BenchmarkResult(string Scenario, string Mode, int Repetition, int CatalogueSize,
     CaseScore Score, int ModelRequests, long? InputTokens, long? OutputTokens, long ModelVisibleToolResultChars,
     int LocalToolCalls, int PeakConcurrency, double Seconds, string[] Calls,
-    IReadOnlyList<BenchmarkAnswer> Answers, string? Error);
+    IReadOnlyList<BenchmarkAnswer> Answers, string? Error, IReadOnlyList<BenchmarkRequestTrace> Trace);
 
 public static class BenchmarkRunner
 {
@@ -22,20 +26,29 @@ public static class BenchmarkRunner
         Runtime = new DjsOptions { MaxConcurrentHostCalls = 32 }
     };
 
-    public static async Task<BenchmarkResult> RunAsync(string scenarioName, CodeModeMode mode, int repetition,
+    public static async Task<BenchmarkResult> RunAsync(string scenarioName, string mode, int repetition,
         DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken)
     {
         var scenario = Scenarios.Create(scenarioName);
-        // Off exposes the exact same complete catalogue, including deferred tools.
+        var direct = mode is "Off" or "OffConcurrent";
+        var concurrent = mode == "OffConcurrent";
+        // Both direct baselines expose the exact same complete catalogue, including deferred tools.
         // No dynamic discovery middleware is used in the baseline.
-        var tools = mode == CodeModeMode.Off
+        var tools = direct
             ? scenario.Tools.Select(t => (AITool)t.Function).ToList()
-            : CodeModeFunction.CreateLoadout(runtime!, scenario.Tools, CodeModeFunction.InvokeDirectAsync, mode,
-                Options, new CodeModeSession()).ToList();
+            : CodeModeFunction.CreateLoadout(runtime!, scenario.Tools, CodeModeFunction.InvokeDirectAsync,
+                Enum.Parse<CodeModeMode>(mode, true), Options, new CodeModeSession()).ToList();
         using var tracing = new BenchmarkChatClient(client, verbose, maxRequests);
-        var agent = new ChatClientAgent(tracing,
-            instructions: "You are evaluating synthetic local tools. Follow the user's task. Return only the requested JSON value. Use actual tool results.",
-            name: "BenchmarkAgent", tools: tools);
+        var agent = new ChatClientAgent(tracing, new ChatClientAgentOptions
+        {
+            Name = "BenchmarkAgent",
+            AllowConcurrentInvocation = concurrent,
+            ChatOptions = new ChatOptions
+            {
+                Instructions = "You are evaluating synthetic local tools. Follow the user's task. Return only the requested JSON value. Use actual tool results.",
+                Tools = tools
+            }
+        });
         var answers = new List<BenchmarkAnswer>();
         string? error = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -44,11 +57,15 @@ public static class BenchmarkRunner
         try
         {
             var session = await agent.CreateSessionAsync(cancellationToken: timeout.Token);
-            foreach (var turn in scenario.Turns)
+            for (var turnIndex = 0; turnIndex < scenario.Turns.Count; turnIndex++)
             {
+                var turn = scenario.Turns[turnIndex];
+                var callOffset = scenario.Ledger.Calls.Length;
                 var response = await agent.RunAsync(turn.Prompt, session, cancellationToken: timeout.Token);
                 var answer = response.Text ?? "";
-                answers.Add(new(answer, BenchmarkScoring.ScoreTurn(answer, turn.ExpectedJson)));
+                var turnCalls = scenario.Ledger.Calls.Skip(callOffset).ToArray();
+                answers.Add(new(answer, BenchmarkScoring.ScoreTurn(answer, turn.ExpectedJson),
+                    BenchmarkScoring.ScoreTurnOperations(scenario, turnIndex, turnCalls)));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -63,7 +80,8 @@ public static class BenchmarkRunner
         return new(scenarioName, mode.ToString(), repetition, scenario.Tools.Count,
             BenchmarkScoring.Score(scenario, answers.Select(a => a.Score).ToArray()),
             tracing.Requests, tracing.InputTokens, tracing.OutputTokens, tracing.ResultChars,
-            calls.Length, scenario.Ledger.PeakConcurrency, watch.Elapsed.TotalSeconds, calls, answers, error);
+            calls.Length, scenario.Ledger.PeakConcurrency, watch.Elapsed.TotalSeconds, calls, answers, error,
+            tracing.Trace);
     }
 
     // Execute a known-correct script through the actual AIFunction adapter, without a model.
@@ -86,7 +104,7 @@ public static class BenchmarkRunner
             var at = output.IndexOf(marker, StringComparison.Ordinal);
             scores.Add(output.StartsWith("Script completed", StringComparison.Ordinal) && at >= 0
                 ? BenchmarkScoring.ScoreTurn(output[(at + marker.Length)..], turn.ExpectedJson)
-                : new(false, "Reference script failed."));
+                : new(false, "Reference script failed.", false, false, "Reference script failed."));
         }
         return (scenario, BenchmarkScoring.Score(scenario, scores), outputs.ToArray());
     }
@@ -94,6 +112,8 @@ public static class BenchmarkRunner
 
 internal sealed class BenchmarkChatClient(IChatClient inner, bool verbose, int maxRequests) : DelegatingChatClient(inner)
 {
+    private readonly List<BenchmarkRequestTrace> _trace = [];
+    public IReadOnlyList<BenchmarkRequestTrace> Trace => _trace;
     public int Requests { get; private set; }
     public long? InputTokens { get; private set; } = 0;
     public long? OutputTokens { get; private set; } = 0;
@@ -106,25 +126,37 @@ internal sealed class BenchmarkChatClient(IChatClient inner, bool verbose, int m
     {
         if (Requests >= maxRequests) throw new InvalidOperationException("Model request limit reached.");
         var snapshot = messages.ToArray();
-        Requests++;
+        var request = ++Requests;
+        var results = new List<BenchmarkFunctionResult>();
+        long requestResultChars = 0;
         foreach (var result in snapshot.SelectMany(m => m.Contents).OfType<FunctionResultContent>())
         {
             var value = result.Result is string s ? s : JsonSerializer.Serialize(result.Result);
             ResultChars += value.Length;
-            if (verbose) Console.WriteLine($"[request {Requests}] result ({value.Length} chars): " +
+            requestResultChars += value.Length;
+            results.Add(new(Preview(value), value.Length, result.Exception is not null));
+            if (verbose) Console.WriteLine($"[request {request}] result ({value.Length} chars): " +
                 (value.Length <= 1000 ? value : value[..1000] + " ..."));
         }
         var response = await base.GetResponseAsync(snapshot, options, cancellationToken);
         InputTokens += response.Usage?.InputTokenCount;
         OutputTokens += response.Usage?.OutputTokenCount;
+        var modelCalls = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().ToArray();
+        var calls = modelCalls.Select(call => new BenchmarkFunctionCall(
+            call.Name, JsonSerializer.Serialize(call.Arguments))).ToArray();
+        _trace.Add(new(request, calls, results, requestResultChars));
         if (verbose)
-            foreach (var call in response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>())
+            foreach (var call in modelCalls)
             {
-                Console.WriteLine($"[request {Requests}] {call.Name}");
+                Console.WriteLine($"[request {request}] {call.Name}");
                 if (call.Name == "codemode" && call.Arguments?.TryGetValue("code", out var code) == true)
                     Console.WriteLine(code is JsonElement { ValueKind: JsonValueKind.String } json ? json.GetString() : code);
                 else Console.WriteLine(JsonSerializer.Serialize(call.Arguments));
             }
         return response;
     }
+
+    private static string Preview(string value, int limit = 16_000) => value.Length <= limit
+        ? value
+        : value[..limit] + $"\n... [{value.Length - limit} characters omitted]";
 }

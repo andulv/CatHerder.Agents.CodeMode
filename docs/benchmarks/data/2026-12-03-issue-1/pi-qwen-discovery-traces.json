@@ -1,0 +1,211 @@
+{
+  "harness": "Pi 1.6.1",
+  "model": "qwen3.8-flash-next-iq3_s",
+  "runs": [
+    {
+      "scenario": "discovery",
+      "mode": "only",
+      "repetition": 1,
+      "score": {
+        "strictCorrect": false,
+        "semanticCorrect": false,
+        "operationalCorrect": false,
+        "correct": false,
+        "missingCalls": [
+          "incident_resolve",
+          "ticket_owner",
+          "team_sla"
+        ],
+        "prohibitedCalls": 0,
+        "prohibitedRepeats": 0
+      },
+      "modelRequests": 1,
+      "answers": [
+        {
+          "answer": "<tool_call>\n<function=code>\n</function>\n</tool_call>",
+          "score": {
+            "correct": false,
+            "reason": "Answer is not a single valid JSON value.",
+            "formatCompliant": false,
+            "semanticCorrect": false,
+            "semanticReason": "No JSON value was found."
+          }
+        }
+      ],
+      "calls": [],
+      "trace": []
+    },
+    {
+      "scenario": "discovery",
+      "mode": "only",
+      "repetition": 2,
+      "score": {
+        "strictCorrect": true,
+        "semanticCorrect": true,
+        "operationalCorrect": true,
+        "correct": true,
+        "missingCalls": [],
+        "prohibitedCalls": 0,
+        "prohibitedRepeats": 0
+      },
+      "modelRequests": 4,
+      "answers": [
+        {
+          "answer": "{\"ticketId\":\"T-41\",\"teamId\":\"team-orbit\",\"slaMinutes\":45}",
+          "score": {
+            "correct": true,
+            "reason": null,
+            "formatCompliant": true,
+            "semanticCorrect": true,
+            "semanticReason": null
+          }
+        }
+      ],
+      "calls": [
+        {
+          "name": "codemode",
+          "args": "{\"code\": \"await describeTool(\\\"support\\\");\"}",
+          "status": "ok",
+          "durationMs": 81
+        },
+        {
+          "name": "incident_resolve",
+          "args": "{\"externalId\":\"INC-824\"}",
+          "status": "ok",
+          "error": null,
+          "durationMs": 2.6603609999999662
+        },
+        {
+          "name": "ticket_owner",
+          "args": "{\"ticketId\":\"T-41\"}",
+          "status": "ok",
+          "error": null,
+          "durationMs": 0.6547609999997803
+        },
+        {
+          "name": "team_sla",
+          "args": "{\"teamId\":\"team-orbit\",\"severity\":\"critical\"}",
+          "status": "ok",
+          "error": null,
+          "durationMs": 0.8298780000004626
+        }
+      ],
+      "trace": [
+        {
+          "type": "codemode",
+          "request": 1,
+          "script": "const r = await tools.incident_resolve({ externalId: \"INC-824\" });\nreturn r;"
+        },
+        {
+          "type": "codemode",
+          "request": 1,
+          "script": "await describeTool(\"support\");"
+        },
+        {
+          "type": "tool",
+          "request": 1,
+          "tool": "incident_resolve",
+          "isError": false,
+          "durationMs": 0,
+          "calls": [],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"T-41\"}], \"details\": {}}"
+        },
+        {
+          "type": "tool",
+          "request": 1,
+          "tool": "codemode",
+          "isError": false,
+          "durationMs": 81,
+          "calls": [
+            {
+              "name": "codemode",
+              "args": "{\"code\": \"await describeTool(\\\"support\\\");\"}",
+              "status": "ok",
+              "durationMs": 81
+            }
+          ],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"Script completed\\nWall time 0.1 seconds\\nOutput:\\n\"}], \"details\": {\"calls\": []}}"
+        },
+        {
+          "type": "tool",
+          "request": 1,
+          "tool": "codemode",
+          "isError": false,
+          "durationMs": 82,
+          "calls": [
+            {
+              "name": "incident_resolve",
+              "args": "{\"externalId\":\"INC-824\"}",
+              "status": "ok",
+              "error": null,
+              "durationMs": 2.6603609999999662
+            }
+          ],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"Script completed\\nWall time 0.1 seconds\\nOutput:\\n\"}, {\"type\": \"text\", \"text\": \"T-41\"}], \"details\": {\"calls\": [{\"id\": \"call_7c0e629f7fe140428ab92daf/1\", \"name\": \"incident_resolve\", \"args\": \"{\\\"externalId\\\":\\\"INC-824\\\"}\", \"status\": \"ok\", \"durationMs\": 2.6603609999999662}]}}"
+        },
+        {
+          "type": "codemode",
+          "request": 2,
+          "script": "const o = await tools.ticket_owner({ ticketId: \"T-41\" });\nreturn o;"
+        },
+        {
+          "type": "tool",
+          "request": 2,
+          "tool": "ticket_owner",
+          "isError": false,
+          "durationMs": 0,
+          "calls": [],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"team-orbit\"}], \"details\": {}}"
+        },
+        {
+          "type": "tool",
+          "request": 2,
+          "tool": "codemode",
+          "isError": false,
+          "durationMs": 47,
+          "calls": [
+            {
+              "name": "ticket_owner",
+              "args": "{\"ticketId\":\"T-41\"}",
+              "status": "ok",
+              "error": null,
+              "durationMs": 0.6547609999997803
+            }
+          ],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"}, {\"type\": \"text\", \"text\": \"team-orbit\"}], \"details\": {\"calls\": [{\"id\": \"call_4a5e4b67cb4a444b93ae2167/1\", \"name\": \"ticket_owner\", \"args\": \"{\\\"ticketId\\\":\\\"T-41\\\"}\", \"status\": \"ok\", \"durationMs\": 0.6547609999997803}]}}"
+        },
+        {
+          "type": "codemode",
+          "request": 3,
+          "script": "const s = await tools.team_sla({ teamId: \"team-orbit\", severity: \"critical\" });\nreturn s;"
+        },
+        {
+          "type": "tool",
+          "request": 3,
+          "tool": "team_sla",
+          "isError": false,
+          "durationMs": 0,
+          "calls": [],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"45\"}], \"details\": {}}"
+        },
+        {
+          "type": "tool",
+          "request": 3,
+          "tool": "codemode",
+          "isError": false,
+          "durationMs": 52,
+          "calls": [
+            {
+              "name": "team_sla",
+              "args": "{\"teamId\":\"team-orbit\",\"severity\":\"critical\"}",
+              "status": "ok",
+              "error": null,
+              "durationMs": 0.8298780000004626
+            }
+          ],
+          "result": "{\"content\": [{\"type\": \"text\", \"text\": \"Script completed\\nWall time 0.1 seconds\\nOutput:\\n\"}, {\"type\": \"text\", \"text\": \"45\"}], \"details\": {\"calls\": [{\"id\": \"call_ca273cca9f2541339984d38a/1\", \"name\": \"team_sla\", \"args\": \"{\\\"teamId\\\":\\\"team-orbit\\\",\\\"severity\\\":\\\"critical\\\"}\", \"status\": \"ok\", \"durationMs\": 0.8298780000004626}]}}"
+        }
+      ]
+    }
+  ]
+}
