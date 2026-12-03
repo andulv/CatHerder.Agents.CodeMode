@@ -9,11 +9,12 @@ public sealed record CodeModeStoreWrites(IReadOnlyDictionary<string, JsonElement
 public sealed record CodeModeError(DjsErrorKind Kind, string Message);
 
 public sealed record CodeModeResult(bool Ok, JsonElement? Value, IReadOnlyList<CodeModeOutput> Output,
-    CodeModeStoreWrites StoreWrites, CodeModeError? Error, TimeSpan Duration)
+    CodeModeStoreWrites StoreWrites, CodeModeError? Error, TimeSpan Duration, int ModelOutputChars = 40_000)
 {
     /// <summary>Only script-selected output is returned to the model. Nested tool results are not included.</summary>
-    public string FormatForModel(int maxChars = 40_000)
+    public string FormatForModel(int? maxOutputChars = null)
     {
+        var maxChars = maxOutputChars ?? ModelOutputChars;
         if (maxChars < 256) throw new ArgumentOutOfRangeException(nameof(maxChars));
         var builder = new StringBuilder();
         builder.Append(Ok ? "Script completed" : "Script failed");

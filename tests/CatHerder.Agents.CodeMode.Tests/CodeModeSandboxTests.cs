@@ -1,0 +1,158 @@
+using System.Text.Json;
+using CatHerder.Agents.CodeMode.Djs;
+using Xunit;
+
+namespace CatHerder.Agents.CodeMode.Tests;
+
+public sealed class CodeModeSandboxTests
+{
+    private static readonly CodeModeTool SearchTool = new("search-docs", "Search project documents",
+        JsonSerializer.Deserialize<JsonElement>("""{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"""),
+        Namespace: "docs", Deferred: true);
+    private static readonly CodeModeTool ReadTool = new("read", "Read a document", Namespace: "docs");
+    private static ValueTask<JsonElement> NoCalls(CodeModeTool _, JsonElement __, CancellationToken ___)
+        => throw new InvalidOperationException("Unexpected tool call.");
+
+    [Fact]
+    public async Task PiStyleScriptDiscoversAndInvokesTools()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, [SearchTool, ReadTool]);
+        Assert.DoesNotContain("Search project documents", sandbox.CreateDescription());
+        var result = await sandbox.ExecuteAsync("""
+            const hits = await searchTools("search documents", {namespace:"docs"});
+            const decl = await describeTool(hits[0].name);
+            const ns = await describeNamespace("docs");
+            const docs = await tools.search_docs({query:"architecture"});
+            const found = await Promise.all(docs.map(d => tools.read({id:d.id})));
+            text(found.map(d => d.title));
+            console.log("count", found.length);
+            return [hits[0].name, decl.includes("query: string"), ns.tools.length, ALL_TOOLS.length];
+            """, (tool, args, _) =>
+            {
+                if (tool.Name == "search-docs")
+                {
+                    Assert.Equal("architecture", args.GetProperty("query").GetString());
+                    return ValueTask.FromResult(JsonSerializer.SerializeToElement(new[] { new { id = 1 }, new { id = 2 } }));
+                }
+                return ValueTask.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    title = "Document " + args.GetProperty("id").GetInt32(),
+                    hidden = "This intermediate data must not enter model output."
+                }));
+            }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("search_docs", result.Value!.Value[0].GetString());
+        Assert.True(result.Value.Value[1].GetBoolean());
+        Assert.Equal(2, result.Value.Value[2].GetInt32());
+        Assert.Equal(2, result.Value.Value[3].GetInt32());
+        Assert.Equal("""["Document 1","Document 2"]""", result.Output[0].Text);
+        Assert.Equal("count 2", result.Output[1].Text);
+        Assert.DoesNotContain("intermediate data", result.FormatForModel());
+    }
+
+    [Fact]
+    public async Task StoreIsTransactionalAndLoadReturnsACopy()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, []);
+        var session = new CodeModeSession();
+        var ct = TestContext.Current.CancellationToken;
+        var first = await session.ExecuteAsync(sandbox, """
+            store("counter", {n:1});
+            const copy = load("counter");
+            copy.n = 99;
+            return load("counter").n;
+            """, NoCalls, ct);
+        Assert.True(first.Ok, first.Error?.Message);
+        Assert.Equal(1, first.Value!.Value.GetInt32());
+
+        var failed = await session.ExecuteAsync(sandbox, """
+            store("counter", {n:2});
+            text("before failure");
+            throw new Error("stop");
+            """, NoCalls, ct);
+        Assert.False(failed.Ok);
+        Assert.Equal("before failure", Assert.Single(failed.Output).Text);
+        Assert.Empty(failed.StoreWrites.Set);
+
+        var final = await session.ExecuteAsync(sandbox, """
+            const n = load("counter").n;
+            store("counter", undefined);
+            return [n, typeof load("counter")];
+            """, NoCalls, ct);
+        Assert.True(final.Ok, final.Error?.Message);
+        Assert.Equal(1, final.Value!.Value[0].GetInt32());
+        Assert.Equal("undefined", final.Value.Value[1].GetString());
+        Assert.Contains("counter", final.StoreWrites.Delete);
+    }
+
+    [Fact]
+    public async Task ExitCannotBeCaughtAndPreservesWrites()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, []);
+        var result = await sandbox.ExecuteAsync("""
+            text("before");
+            store("x", 7);
+            try { exit(); } catch (e) { text("caught"); } finally { text("finally"); }
+            text("after");
+            """, NoCalls, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("before", Assert.Single(result.Output).Text);
+        Assert.Null(result.Value);
+        Assert.Equal(7, result.StoreWrites.Set["x"].GetInt32());
+    }
+
+    [Fact]
+    public async Task UnauthorizedToolCannotReachDispatcher()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, [ReadTool]);
+        var called = false;
+        var result = await sandbox.ExecuteAsync("""
+            try { await callHost("tool", ["secret", {}]); }
+            catch (e) { return [typeof tools.secret, typeof await describeTool("secret"), e.message]; }
+            """, (_, _, _) => { called = true; return ValueTask.FromResult(default(JsonElement)); },
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.False(called);
+        Assert.Equal("undefined", result.Value!.Value[0].GetString());
+        Assert.Equal("undefined", result.Value.Value[1].GetString());
+        Assert.Contains("Unknown or unavailable", result.Value.Value[2].GetString());
+    }
+
+    [Fact]
+    public async Task OutputLimitKeepsPartialOutput()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, [], new() { MaxOutputItems = 1 });
+        var result = await sandbox.ExecuteAsync("text('first'); text('second');", NoCalls,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.False(result.Ok);
+        Assert.Equal(DjsErrorKind.Limit, result.Error!.Kind);
+        Assert.Equal("first", Assert.Single(result.Output).Text);
+    }
+
+    [Fact]
+    public async Task OptionsCannotRaiseHostDeadline()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, []);
+        var result = await sandbox.ExecuteAsync("""
+            // @options: {"max_output_tokens": 100, "timeout_ms": 60000}
+            return "x".repeat(1000);
+            """, NoCalls, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(400, result.ModelOutputChars);
+        Assert.Contains("truncated", result.FormatForModel());
+        Assert.True(result.FormatForModel().Length <= 400);
+    }
+
+    [Fact]
+    public void AliasCollisionRejected()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        Assert.Throws<ArgumentException>(() => new CodeModeSandbox(runtime, [SearchTool, SearchTool with { Name = "search_docs" }]));
+    }
+}
