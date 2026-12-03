@@ -36,6 +36,17 @@ var client = string.IsNullOrWhiteSpace(endpoint)
     ? new OpenAIClient(apiKey)
     : new OpenAIClient(new ApiKeyCredential(apiKey), new OpenAIClientOptions { Endpoint = new Uri(endpoint) });
 
+IChatClient CreateProviderClient()
+{
+    // Current OpenAI models support tool calling on the Responses API. Compatible
+    // third-party endpoints are commonly chat-completions endpoints, selected with OPENAI_BASE_URL.
+#pragma warning disable OPENAI001
+    return string.IsNullOrWhiteSpace(endpoint)
+        ? client.GetResponsesClient().AsIChatClient(model)
+        : client.GetChatClient(model).AsIChatClient();
+#pragma warning restore OPENAI001
+}
+
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 using var runtime = mode == "off" ? null : new DjsRuntime(FindWasm());
@@ -65,7 +76,7 @@ foreach (var current in modes)
         : CodeModeFunction.CreateLoadout(runtime!, catalogue,
             CodeModeFunction.InvokeDirectAsync, current, session: new CodeModeSession()).ToList();
 
-    using var tracedClient = new TracingChatClient(client.GetChatClient(model).AsIChatClient());
+    using var tracedClient = new TracingChatClient(CreateProviderClient());
     var agent = new ChatClientAgent(tracedClient,
         instructions: "You are a weather assistant. Use the available tools. The weather data is fictional.",
         name: "WeatherAssistant", tools: tools);

@@ -14,7 +14,7 @@ export OPENAI_CHAT_MODEL_NAME="gpt-5.4-mini"
 dotnet run --project samples/MafConsole -- compare
 ```
 
-For an OpenAI-compatible endpoint, set OPENAI_BASE_URL to the API base URL (normally ending in /v1) and set OPENAI_CHAT_MODEL_NAME to an available model. The endpoint must support function calling. Use the key required by that endpoint. For a local server that does not require authentication, a dummy key can be used. Do not send an OpenAI key to a third-party endpoint.
+The default OpenAI endpoint uses the Responses API, which supports tool calling on current reasoning models. For an OpenAI-compatible endpoint, set OPENAI_BASE_URL to the API base URL (normally ending in /v1) and set OPENAI_CHAT_MODEL_NAME to an available model. In that configuration the sample uses the chat-completions API, which the endpoint must provide with function calling. Use the key required by that endpoint. For a local server that does not require authentication, a dummy key can be used. Do not send an OpenAI key to a third-party endpoint.
 
 Modes:
 
