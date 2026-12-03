@@ -34,14 +34,19 @@ The documents record research and proposals from 3 December 2026. They are not a
 Use the .NET 10 SDK. From the repository root, run:
 
 ```sh
+bash scripts/fetch-djs.sh
 dotnet restore
 dotnet build --no-restore
 dotnet test --no-build
 ```
 
-The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains a single assembly-loading smoke test. NuGet package versions are managed centrally in `Directory.Packages.props`.
+The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains an assembly-loading smoke test and a djs/Wasmtime proof of concept. NuGet package versions are managed centrally in `Directory.Packages.props`.
 
-The library references Microsoft.Extensions.AI 10.11.1. Keep the initial dependency set small and compatible with the .NET 10 ecosystem. Add MAF-specific and WASM runtime dependencies after the proof of concept determines the integration boundaries. The component names in the architecture document describe possible future separation, not required assemblies.
+The library references Microsoft.Extensions.AI 10.11.1 and Wasmtime 48.0.2. MAF-specific dependencies will be added when the integration boundaries are established. The component names in the architecture document describe possible future separation, not required assemblies.
+
+## djs proof of concept
+
+See [djs/Wasmtime proof of concept](docs/djs-proof-of-concept.md) for the pinned runtime artifact, tests, and decision gate. No production CodeMode implementation is included.
 
 ## License
 
