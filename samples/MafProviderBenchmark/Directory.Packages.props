@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="../../Directory.Packages.props" />
+  <ItemGroup>
+    <PackageVersion Include="Anthropic" Version="12.53.0" />
+    <PackageVersion Include="Google.GenAI" Version="2.2.0" />
+  </ItemGroup>
+</Project>

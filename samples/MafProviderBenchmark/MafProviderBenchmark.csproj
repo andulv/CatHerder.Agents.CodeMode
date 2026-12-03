@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GeminiProviderRoot Condition="'$(GeminiProviderRoot)' == ''">$(MSBuildThisFileDirectory)../../artifacts/gemini-provider</GeminiProviderRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Anthropic" />
+    <PackageReference Include="Google.GenAI" />
+    <PackageReference Include="OpenAI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <ProjectReference Include="../MafBenchmark/MafBenchmark.csproj" />
+    <ProjectReference Include="$(GeminiProviderRoot)/src/CatHerder.Agents.AI.Gemini/CatHerder.Agents.AI.Gemini.csproj" />
+  </ItemGroup>
+  <Target Name="CheckGeminiSource" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(GeminiProviderRoot)/src/CatHerder.Agents.AI.Gemini/CatHerder.Agents.AI.Gemini.csproj')" Text="Run bash scripts/fetch-gemini-provider.sh before building this optional sample." />
+  </Target>
+</Project>
