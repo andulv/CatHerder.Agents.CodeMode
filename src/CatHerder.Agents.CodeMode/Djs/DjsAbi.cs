@@ -10,9 +10,9 @@ internal enum DjsOp
 {
     AbiVersion = 0, BaseCodedPointer = 5, Staging = 7, OutPointer = 8, OutLength = 9,
     NewVm = 13, ArenaPointer = 16, ArenaLength = 17, Compile = 19,
-    NewAsyncHostFunction = 25, DecodeWire = 27, HandleBits = 30, FreeHandle = 31,
+    NewSyncHostFunction = 24, NewAsyncHostFunction = 25, DecodeWire = 27, HandleBits = 30, FreeHandle = 31,
     Display = 32, Call = 33, Run = 34, FuelUsed = 35, SetNow = 36, Abort = 41,
-    Result = 42, HostCallInfo = 45, NewHostCalls = 46, PromiseState = 48, Resolve = 49
+    Result = 42, HostCall = 44, HostCallInfo = 45, NewHostCalls = 46, PromiseState = 48, Resolve = 49
 }
 
 internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
@@ -65,7 +65,8 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
         if (tag != StringTag) throw InvalidValue();
         // No guest calls while a view into the arena is live.
         var arena = Arena(vm);
-        var expected = Word(arena, checked(offset + 8));
+        if (offset < 0 || offset > arena.Length - 16) throw InvalidValue();
+        var expected = Word(arena, offset + 8);
         if (expected < 0 || expected > maxChars)
             throw new DjsException(DjsErrorKind.Limit, "Guest message exceeds the character limit.");
         var result = new StringBuilder(expected);
@@ -155,7 +156,10 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
     }
 
     public static int Word(ReadOnlySpan<byte> bytes, int offset)
-        => BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(offset, 4));
+        {
+        if (offset < 0 || offset > bytes.Length - 4) throw InvalidValue();
+        return BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(offset, 4));
+    }
 
     private static DjsException InvalidValue()
         => new(DjsErrorKind.Sandbox, "Invalid djs string or heap value.");

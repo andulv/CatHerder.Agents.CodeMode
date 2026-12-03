@@ -1,0 +1,24 @@
+using CatHerder.Agents.CodeMode.Djs;
+
+namespace CatHerder.Agents.CodeMode;
+
+public sealed record CodeModeOptions
+{
+    public DjsOptions Runtime { get; init; } = new();
+    public int InlineBudget { get; init; } = 3000;
+    public int MaxOutputChars { get; init; } = 256 * 1024;
+    public int MaxOutputItems { get; init; } = 1024;
+    public int MaxStoreValueChars { get; init; } = 256 * 1024;
+    public int MaxStoreTotalChars { get; init; } = 1024 * 1024;
+    public int MaxModelOutputChars { get; init; } = 40_000;
+
+    internal void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Runtime);
+        Runtime.Validate();
+        if (InlineBudget < 0 || MaxOutputChars <= 0 || MaxOutputItems <= 0 ||
+            MaxStoreValueChars <= 0 || MaxStoreTotalChars < MaxStoreValueChars ||
+            MaxModelOutputChars < 256)
+            throw new ArgumentOutOfRangeException(nameof(CodeModeOptions));
+    }
+}

@@ -7,6 +7,9 @@ namespace CatHerder.Agents.CodeMode.Djs;
 
 public delegate ValueTask<JsonElement> DjsHostCall(string name, JsonElement arguments, CancellationToken cancellationToken);
 
+internal readonly record struct DjsControlResult(JsonElement Value, bool Complete = false);
+internal delegate DjsControlResult DjsControlCall(string name, JsonElement arguments);
+
 /// <summary>
 /// Compiles a trusted djs module once. Each execution gets a fresh Wasmtime store and VM.
 /// Dispose only after all executions have finished. Host calls must enforce authorization.
@@ -32,8 +35,12 @@ public sealed class DjsRuntime : IDisposable
     /// Runs an async JavaScript body. callHost(name, args) is a JSON-compatible async capability.
     /// JavaScript undefined as a top-level result becomes JSON null.
     /// </summary>
-    public async Task<JsonElement> ExecuteAsync(string code, DjsHostCall? host = null,
+    public Task<JsonElement> ExecuteAsync(string code, DjsHostCall? host = null,
         DjsOptions? options = null, CancellationToken cancellationToken = default)
+        => ExecuteCoreAsync(code, host, null, options, cancellationToken);
+
+    internal async Task<JsonElement> ExecuteCoreAsync(string code, DjsHostCall? host,
+        DjsControlCall? control, DjsOptions? options, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(code);
@@ -95,6 +102,25 @@ public sealed class DjsRuntime : IDisposable
                     pending.Add(id, DispatchAsync(request, host, options, token));
                 }
 
+                if (status == 3) // A synchronous control call parks the guest.
+                {
+                    var (id, request) = ReadControlRequest(abi, vm);
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(request);
+                        var (name, args) = ParseRequest(doc.RootElement);
+                        if (control is null) throw new DjsHostException("Control capability unavailable.");
+                        var result = control(name, args);
+                        if (result.Complete)
+                        {
+                            abi.Op(DjsOp.Abort, vm);
+                            return result.Value;
+                        }
+                        Settle(abi, vm, id, Success(result.Value));
+                    }
+                    catch (DjsHostException e) { Settle(abi, vm, id, Failure(e)); }
+                    continue;
+                }
                 if (status is 0 or 1)
                     return ReadResult(abi, vm, status == 1);
                 if (status == 8) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
@@ -115,13 +141,7 @@ public sealed class DjsRuntime : IDisposable
                     if (!task.IsCompleted) continue;
                     var response = await task.ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    var value = abi.DecodeString(vm, response);
-                    try
-                    {
-                        if (abi.Op(DjsOp.Resolve, vm, id, 1, value) != 0)
-                            throw new DjsException(DjsErrorKind.Sandbox, "Cannot settle host call.");
-                    }
-                    finally { abi.Op(DjsOp.FreeHandle, vm, value); }
+                    Settle(abi, vm, id, response);
                     pending.Remove(id);
                 }
             }
@@ -132,7 +152,9 @@ public sealed class DjsRuntime : IDisposable
         }
         catch (WasmtimeException e)
         {
-            token.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (token.IsCancellationRequested)
+                throw new DjsException(DjsErrorKind.Timeout, "Script deadline exceeded.", e);
             throw new DjsException(DjsErrorKind.Sandbox, "WASM execution failed.", e);
         }
         finally
@@ -145,12 +167,17 @@ public sealed class DjsRuntime : IDisposable
     private static void Start(DjsAbi abi, int vm, string code)
     {
         var name = Encoding.UTF8.GetBytes("codemode.js");
-        var parameters = Encoding.UTF8.GetBytes("__bridge");
+        var parameters = Encoding.UTF8.GetBytes("__bridge\n__signal");
         var script = Encoding.UTF8.GetBytes("""
             const stringify = JSON.stringify;
             const parse = JSON.parse;
             const callHost = async (name, args) => {
                 const reply = parse(await __bridge(stringify([name, args])));
+                if (!reply.ok) throw new Error(reply.error);
+                return reply.value;
+            };
+            const signalHost = (name, args) => {
+                const reply = parse(__signal(stringify([name, args])));
                 if (!reply.ok) throw new Error(reply.error);
                 return reply.value;
             };
@@ -166,10 +193,15 @@ public sealed class DjsRuntime : IDisposable
         abi.Stage(functionName);
         var host = abi.Op(DjsOp.NewAsyncHostFunction, vm, 1, functionName.Length);
         if (host <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Cannot create host capability.");
-        Span<byte> argument = stackalloc byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(argument, host);
-        abi.Stage(argument);
-        if (abi.Op(DjsOp.Call, vm, fn, 0, 1) != 0)
+        var signalName = Encoding.UTF8.GetBytes("__signal");
+        abi.Stage(signalName);
+        var signal = abi.Op(DjsOp.NewSyncHostFunction, vm, 2, signalName.Length);
+        if (signal <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Cannot create control capability.");
+        Span<byte> arguments = stackalloc byte[8];
+        BinaryPrimitives.WriteInt32LittleEndian(arguments, host);
+        BinaryPrimitives.WriteInt32LittleEndian(arguments[4..], signal);
+        abi.Stage(arguments);
+        if (abi.Op(DjsOp.Call, vm, fn, 0, 2) != 0)
             throw new DjsException(DjsErrorKind.Sandbox, "Cannot start script.");
     }
 
@@ -183,20 +215,60 @@ public sealed class DjsRuntime : IDisposable
         return abi.ReadString(vm, DjsAbi.Word(bytes, 16), unchecked((uint)DjsAbi.Word(bytes, 20)));
     }
 
+    private static (int Id, string Request) ReadControlRequest(DjsAbi abi, int vm)
+    {
+        if (abi.Op(DjsOp.HostCall, vm) != 1)
+            throw new DjsException(DjsErrorKind.Script, "Control bridge requires one JSON argument.");
+        var bytes = abi.Out(24);
+        if (bytes.Length != 24 || DjsAbi.Word(bytes, 4) != 2)
+            throw new DjsException(DjsErrorKind.Sandbox, "Invalid control call record.");
+        return (DjsAbi.Word(bytes, 0),
+            abi.ReadString(vm, DjsAbi.Word(bytes, 16), unchecked((uint)DjsAbi.Word(bytes, 20))));
+    }
+
+    private static (string Name, JsonElement Arguments) ParseRequest(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 2 ||
+            root[0].ValueKind != JsonValueKind.String)
+            throw new DjsHostException("Invalid host request.");
+        return (root[0].GetString()!, root[1].Clone());
+    }
+
+    private static string Success(JsonElement result) => JsonSerializer.Serialize(new
+    {
+        ok = true, value = result.ValueKind == JsonValueKind.Undefined
+            ? JsonSerializer.SerializeToElement<object?>(null) : result
+    });
+
+    private static string Failure(Exception e)
+    {
+        var message = e is DjsHostException ? e.Message : "Host operation failed.";
+        if (message.Length > 512) message = message[..512];
+        return JsonSerializer.Serialize(new { ok = false, error = message });
+    }
+
+    private static void Settle(DjsAbi abi, int vm, int id, string response)
+    {
+        var value = abi.DecodeString(vm, response);
+        try
+        {
+            if (abi.Op(DjsOp.Resolve, vm, id, 1, value) != 0)
+                throw new DjsException(DjsErrorKind.Sandbox, "Cannot settle host call.");
+        }
+        finally { abi.Op(DjsOp.FreeHandle, vm, value); }
+    }
+
     private static async Task<string> DispatchAsync(string request, DjsHostCall? host,
         DjsOptions options, CancellationToken token)
     {
         try
         {
             using var doc = JsonDocument.Parse(request);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 2 ||
-                root[0].ValueKind != JsonValueKind.String || host is null)
-                throw new DjsHostException("Invalid or unavailable host capability.");
+            var (name, arguments) = ParseRequest(doc.RootElement);
+            if (host is null) throw new DjsHostException("Host capability unavailable.");
             token.ThrowIfCancellationRequested();
-            var result = await host(root[0].GetString()!, root[1].Clone(), token).ConfigureAwait(false);
-            var response = JsonSerializer.Serialize(new { ok = true, value = result.ValueKind == JsonValueKind.Undefined
-                ? JsonSerializer.SerializeToElement<object?>(null) : result });
+            var result = await host(name, arguments, token).ConfigureAwait(false);
+            var response = Success(result);
             if (response.Length > options.MaxMessageChars)
                 throw new DjsHostException("Host result exceeds the character limit.");
             return response;
@@ -204,9 +276,7 @@ public sealed class DjsRuntime : IDisposable
         catch (Exception e)
         {
             // Do not send internal exceptions, paths or credentials to the guest.
-            var message = e is DjsHostException ? e.Message : "Host operation failed.";
-            if (message.Length > 512) message = message[..512];
-            return JsonSerializer.Serialize(new { ok = false, error = message });
+            return Failure(e);
         }
     }
 
