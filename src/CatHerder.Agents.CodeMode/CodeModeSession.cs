@@ -14,7 +14,16 @@ public sealed class CodeModeSession
     public async Task<CodeModeResult> ExecuteAsync(CodeModeSandbox sandbox, string code,
         CodeModeToolDispatcher dispatcher, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using (var wait = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.SessionWait))
+        {
+            try
+            {
+                await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                wait.Success();
+            }
+            catch (OperationCanceledException) { wait.Fail("cancelled"); throw; }
+        }
+        using var hold = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.SessionHold);
         try
         {
             var result = await sandbox.ExecuteAsync(code, dispatcher, _values, cancellationToken).ConfigureAwait(false);
@@ -23,8 +32,19 @@ public sealed class CodeModeSession
                 foreach (var key in result.StoreWrites.Delete) _values.Remove(key);
                 foreach (var (key, value) in result.StoreWrites.Set) _values[key] = value.Clone();
             }
+            if (result.Ok) hold.Success();
+            else if (result.Error is { } error) hold.Fail(CodeModeDiagnostics.Outcome(error.Kind));
             return result;
         }
-        finally { _gate.Release(); }
+        catch (OperationCanceledException) { hold.Fail("cancelled"); throw; }
+        finally
+        {
+            try
+            {
+                if (CodeModeDiagnostics.StoreChars.Enabled)
+                    CodeModeDiagnostics.StoreChars.Record(_values.Sum(x => (long)x.Key.Length + x.Value.GetRawText().Length));
+            }
+            finally { _gate.Release(); }
+        }
     }
 }

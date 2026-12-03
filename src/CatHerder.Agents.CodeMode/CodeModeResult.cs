@@ -71,6 +71,7 @@ public sealed record CodeModeResult(bool Ok, JsonElement? Value, IReadOnlyList<C
     {
         if (maxChars < 256) throw new ArgumentOutOfRangeException(nameof(maxChars));
         if (result.Length <= maxChars) return result;
+        CodeModeDiagnostics.OutputTruncated.Add(1);
         const string marker = "\n... [output truncated] ...\n";
         var head = (maxChars - marker.Length) / 2;
         return result[..head] + marker + result[^(maxChars - head - marker.Length)..];

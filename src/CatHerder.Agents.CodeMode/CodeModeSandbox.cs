@@ -98,8 +98,11 @@ public sealed class CodeModeSandbox
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(code);
+        using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Script);
         var watch = Stopwatch.StartNew();
         var state = new ExecutionState(_options, store);
+        CodeModeDiagnostics.SourceBytes.Record(Encoding.UTF8.GetByteCount(code));
+        CodeModeDiagnostics.CatalogueSize.Record(_catalog.Entries.Count);
         var calls = new ConcurrentQueue<CallTrace>();
         var outputChars = _options.MaxModelOutputChars;
         try
@@ -113,17 +116,32 @@ public sealed class CodeModeSandbox
                 source.Runtime, cancellationToken, data).ConfigureAwait(false);
             if (!state.Completed)
                 throw new DjsException(DjsErrorKind.Script, "Script terminated without a valid completion.");
+            operation.Success();
             return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars, SnapshotCalls());
         }
         catch (DjsException e)
         {
+            operation.Fail(CodeModeDiagnostics.Outcome(e.Kind));
             return new(false, null, state.Output.ToArray(), EmptyWrites(), new(e.Kind, e.Message),
                 watch.Elapsed, outputChars, SnapshotCalls());
         }
         catch (JsonException)
         {
+            operation.Fail("script_error");
             return new(false, null, state.Output.ToArray(), EmptyWrites(),
                 new(DjsErrorKind.Script, "Invalid JSON bridge message."), watch.Elapsed, outputChars, SnapshotCalls());
+        }
+
+        catch (OperationCanceledException)
+        {
+            operation.Fail("cancelled");
+            throw;
+        }
+        finally
+        {
+            CodeModeDiagnostics.OutputChars.Record(state.OutputSize);
+            CodeModeDiagnostics.OutputItems.Record(state.Output.Count + (state.Value is null ? 0 : 1));
+            operation.Tag("codemode.script.output.size", state.OutputSize);
         }
 
         CodeModeCall[] SnapshotCalls() => calls.Select(c => new CodeModeCall(c.Name, c.Status == "running" ? "cancelled" : c.Status)).ToArray();
@@ -140,14 +158,20 @@ public sealed class CodeModeSandbox
                     ct.ThrowIfCancellationRequested();
                     var trace = new CallTrace(entry.Id);
                     calls.Enqueue(trace);
-                    try
+                    using (var toolOperation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Tool))
                     {
-                        var value = await dispatcher(entry.Tool, args[1], ct).ConfigureAwait(false);
-                        trace.Status = "ok";
-                        return value;
+                        // Only a resolved, authorized catalogue name appears in spans, never in metric labels.
+                        toolOperation.Tag("codemode.tool.name", entry.Tool.Name);
+                        try
+                        {
+                            var value = await dispatcher(entry.Tool, args[1], ct).ConfigureAwait(false);
+                            trace.Status = "ok";
+                            toolOperation.Success();
+                            return value;
+                        }
+                        catch (OperationCanceledException) { trace.Status = "cancelled"; toolOperation.Fail("cancelled"); throw; }
+                        catch { trace.Status = "error"; throw; }
                     }
-                    catch (OperationCanceledException) { trace.Status = "cancelled"; throw; }
-                    catch { trace.Status = "error"; throw; }
                 case "searchTools":
                     RequireArray(args, 2);
                     var query = RequireString(args[0]);
@@ -252,6 +276,9 @@ public sealed class CodeModeSandbox
         public List<CodeModeOutput> Output { get; } = [];
         public bool Completed { get; private set; }
         public JsonElement? Value { get; private set; }
+        public int OutputSize => _outputChars + (Value is { } value
+            ? value.ValueKind == JsonValueKind.String ? value.GetString()!.Length : value.GetRawText().Length
+            : 0);
 
         public ExecutionState(CodeModeOptions options, IReadOnlyDictionary<string, JsonElement>? store)
         {

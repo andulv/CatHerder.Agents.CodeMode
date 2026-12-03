@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Wasmtime;
@@ -43,6 +44,22 @@ public sealed class DjsRuntime : IDisposable
         DjsControlCall? control, DjsOptions? options, CancellationToken cancellationToken,
         string? initialData = null)
     {
+        using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Runtime);
+        try
+        {
+            var value = await ExecuteMeasuredAsync(code, host, control, options, cancellationToken, initialData, operation)
+                .ConfigureAwait(false);
+            operation.Success();
+            return value;
+        }
+        catch (DjsException e) { operation.Fail(CodeModeDiagnostics.Outcome(e.Kind)); throw; }
+        catch (OperationCanceledException) { operation.Fail("cancelled"); throw; }
+    }
+
+    private async Task<JsonElement> ExecuteMeasuredAsync(string code, DjsHostCall? host,
+        DjsControlCall? control, DjsOptions? options, CancellationToken cancellationToken,
+        string? initialData, CodeModeDiagnostics.Operation operation)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(code);
         options ??= new();
@@ -53,6 +70,14 @@ public sealed class DjsRuntime : IDisposable
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(options.Timeout);
         var token = deadline.Token;
+        var pending = new Dictionary<int, Task<string>>();
+        var issued = 0;
+        var peak = 0;
+        long fuelUsed = 0;
+        double vmSeconds = 0, waitSeconds = 0;
+        operation.Tag("codemode.runtime.heap.limit", options.HeapBytes);
+        operation.Tag("codemode.runtime.wasm.memory.limit", options.WasmMemoryBytes);
+        operation.Tag("codemode.runtime.fuel.limit", options.Fuel);
         try
         {
             token.ThrowIfCancellationRequested();
@@ -63,88 +88,105 @@ public sealed class DjsRuntime : IDisposable
             linker.Define("env", "djs_interrupt", Function.FromCallback(store,
                 () => token.IsCancellationRequested ? 1 : 0));
             var instance = linker.Instantiate(store, _module);
+            var memory = instance.GetMemory("memory") ??
+                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs memory.");
             var abi = new DjsAbi(instance.GetFunction("djs") ??
-                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs export."),
-                instance.GetMemory("memory") ??
-                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs memory."), options.MaxMessageChars);
-            if (abi.Op(DjsOp.AbiVersion) != DjsAbi.Version)
-                throw new DjsException(DjsErrorKind.Sandbox, "Unsupported djs ABI version.");
-            abi.Write(abi.Op(DjsOp.BaseCodedPointer, _baseImage.Length), _baseImage);
-            var vm = abi.Op(DjsOp.NewVm, options.HeapBytes, 1); // frozen builtins
-            if (vm <= 0) throw new DjsException(DjsErrorKind.Sandbox, abi.ErrorText());
-            abi.CheckLayout(vm);
-
-            Start(abi, vm, code, initialData);
-            var pending = new Dictionary<int, Task<string>>();
-            var issued = 0;
-            var fuel = options.Fuel;
-            while (true)
+                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs export."), memory, options.MaxMessageChars);
+            try
             {
-                token.ThrowIfCancellationRequested();
-                if (fuel <= 0) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
-                abi.Op(DjsOp.SetNow, vm, t: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-                var status = abi.Op(DjsOp.Run, vm, Math.Min(fuel, 100_000), t: fuel);
-                var consumed = unchecked((uint)abi.Op(DjsOp.FuelUsed, vm));
-                fuel = (int)Math.Max(0L, fuel - (long)consumed);
+                if (abi.Op(DjsOp.AbiVersion) != DjsAbi.Version)
+                    throw new DjsException(DjsErrorKind.Sandbox, "Unsupported djs ABI version.");
+                abi.Write(abi.Op(DjsOp.BaseCodedPointer, _baseImage.Length), _baseImage);
+                var vm = abi.Op(DjsOp.NewVm, options.HeapBytes, 1); // frozen builtins
+                if (vm <= 0) throw new DjsException(DjsErrorKind.Sandbox, abi.ErrorText());
+                abi.CheckLayout(vm);
 
-                // Read all arguments before resuming the VM (GC can move them).
-                var count = abi.Op(DjsOp.NewHostCalls, vm);
-                if (count < 0 || count > options.MaxHostCalls - issued ||
-                    count > options.MaxConcurrentHostCalls - pending.Count)
-                    throw new DjsException(DjsErrorKind.Limit, "Host call limit exceeded.");
-                var ids = abi.Out(checked(count * 4));
-                if (ids.Length != count * 4)
-                    throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");
-                for (var i = 0; i < count; i++)
+                Start(abi, vm, code, initialData);
+                var fuel = options.Fuel;
+                while (true)
                 {
-                    var id = DjsAbi.Word(ids, i * 4);
-                    var request = ReadRequest(abi, vm, id);
-                    issued++;
-                    pending.Add(id, DispatchAsync(request, host, options, token));
-                }
+                    token.ThrowIfCancellationRequested();
+                    if (fuel <= 0) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
+                    abi.Op(DjsOp.SetNow, vm, t: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    var runStart = Stopwatch.GetTimestamp();
+                    int status;
+                    try { status = abi.Op(DjsOp.Run, vm, Math.Min(fuel, 100_000), t: fuel); }
+                    finally { vmSeconds += Stopwatch.GetElapsedTime(runStart).TotalSeconds; }
+                    var consumed = unchecked((uint)abi.Op(DjsOp.FuelUsed, vm));
+                    fuelUsed += consumed;
+                    fuel = (int)Math.Max(0L, fuel - (long)consumed);
 
-                if (status == 3) // A synchronous control call parks the guest.
-                {
-                    var (id, request) = ReadControlRequest(abi, vm);
-                    try
+                    // Read all arguments before resuming the VM (GC can move them).
+                    var count = abi.Op(DjsOp.NewHostCalls, vm);
+                    if (count < 0 || count > options.MaxHostCalls - issued ||
+                        count > options.MaxConcurrentHostCalls - pending.Count)
+                        throw new DjsException(DjsErrorKind.Limit, "Host call limit exceeded.");
+                    var ids = abi.Out(checked(count * 4));
+                    if (ids.Length != count * 4)
+                        throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");
+                    for (var i = 0; i < count; i++)
                     {
-                        using var doc = JsonDocument.Parse(request);
-                        var (name, args) = ParseRequest(doc.RootElement);
-                        if (control is null) throw new DjsHostException("Control capability unavailable.");
-                        var result = control(name, args);
-                        if (result.Complete)
-                        {
-                            abi.Op(DjsOp.Abort, vm);
-                            return result.Value;
-                        }
-                        Settle(abi, vm, id, Success(result.Value));
+                        var id = DjsAbi.Word(ids, i * 4);
+                        var request = ReadRequest(abi, vm, id);
+                        issued++;
+                        pending.Add(id, DispatchAsync(request, host, options, token));
+                        peak = Math.Max(peak, pending.Count);
                     }
-                    catch (DjsHostException e) { Settle(abi, vm, id, Failure(e)); }
-                    continue;
-                }
-                if (status is 0 or 1)
-                    return ReadResult(abi, vm, status == 1);
-                if (status == 8) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
-                if (status == 9)
-                {
-                    token.ThrowIfCancellationRequested();
-                    throw new DjsException(DjsErrorKind.Sandbox, "Guest interrupted.");
-                }
-                if (status is not (2 or 4))
-                    throw new DjsException(DjsErrorKind.Sandbox, $"Unexpected djs status {status}.");
-                if (status == 4 && pending.Count == 0)
-                    throw new DjsException(DjsErrorKind.Script, "Script is waiting on a promise that cannot settle.");
-                if (status == 4 && !pending.Values.Any(task => task.IsCompleted))
-                    await Task.WhenAny(pending.Values).WaitAsync(token).ConfigureAwait(false);
 
-                foreach (var (id, task) in pending.ToArray())
-                {
-                    if (!task.IsCompleted) continue;
-                    var response = await task.ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    Settle(abi, vm, id, response);
-                    pending.Remove(id);
+                    if (status == 3) // A synchronous control call parks the guest.
+                    {
+                        var (id, request) = ReadControlRequest(abi, vm);
+                        try
+                        {
+                            using var doc = JsonDocument.Parse(request);
+                            var (name, args) = ParseRequest(doc.RootElement);
+                            if (control is null) throw new DjsHostException("Control capability unavailable.");
+                            var result = control(name, args);
+                            if (result.Complete)
+                            {
+                                abi.Op(DjsOp.Abort, vm);
+                                return result.Value;
+                            }
+                            Settle(abi, vm, id, Success(result.Value));
+                        }
+                        catch (DjsHostException e) { Settle(abi, vm, id, Failure(e)); }
+                        continue;
+                    }
+                    if (status is 0 or 1)
+                        return ReadResult(abi, vm, status == 1);
+                    if (status == 8) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
+                    if (status == 9)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        throw new DjsException(DjsErrorKind.Sandbox, "Guest interrupted.");
+                    }
+                    if (status is not (2 or 4))
+                        throw new DjsException(DjsErrorKind.Sandbox, $"Unexpected djs status {status}.");
+                    if (status == 4 && pending.Count == 0)
+                        throw new DjsException(DjsErrorKind.Script, "Script is waiting on a promise that cannot settle.");
+                    if (status == 4 && !pending.Values.Any(task => task.IsCompleted))
+                    {
+                        var waitStart = Stopwatch.GetTimestamp();
+                        try { await Task.WhenAny(pending.Values).WaitAsync(token).ConfigureAwait(false); }
+                        finally { waitSeconds += Stopwatch.GetElapsedTime(waitStart).TotalSeconds; }
+                    }
+
+                    foreach (var (id, task) in pending.ToArray())
+                    {
+                        if (!task.IsCompleted) continue;
+                        var response = await task.ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        Settle(abi, vm, id, response);
+                        pending.Remove(id);
+                    }
                 }
+            }
+            finally
+            {
+                // Linear memory size is not RSS or live JavaScript heap usage.
+                var bytes = memory.GetLength();
+                CodeModeDiagnostics.WasmMemoryBytes.Record(bytes);
+                operation.Tag("codemode.runtime.wasm.memory.size", bytes);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && token.IsCancellationRequested)
@@ -160,6 +202,20 @@ public sealed class DjsRuntime : IDisposable
         }
         finally
         {
+            // Snapshot incomplete bridge calls before requesting cancellation.
+            var outstanding = pending.Values.Count(task => !task.IsCompleted);
+            CodeModeDiagnostics.HostCallsIssued.Record(issued);
+            CodeModeDiagnostics.PeakPending.Record(peak);
+            CodeModeDiagnostics.OutstandingAtEnd.Record(outstanding);
+            CodeModeDiagnostics.FuelUsed.Record(fuelUsed);
+            CodeModeDiagnostics.VmRunDuration.Record(vmSeconds);
+            CodeModeDiagnostics.HostWaitDuration.Record(waitSeconds);
+            operation.Tag("codemode.runtime.host.calls", issued);
+            operation.Tag("codemode.runtime.host.pending.peak", peak);
+            operation.Tag("codemode.runtime.host.outstanding_at_end", outstanding);
+            operation.Tag("codemode.runtime.fuel.used", fuelUsed);
+            operation.Tag("codemode.runtime.vm.run.seconds", vmSeconds);
+            operation.Tag("codemode.runtime.host.wait.seconds", waitSeconds);
             // A tool that ignores cancellation may continue; the host owns its lifetime.
             deadline.Cancel();
         }
@@ -264,6 +320,8 @@ public sealed class DjsRuntime : IDisposable
     private static async Task<string> DispatchAsync(string request, DjsHostCall? host,
         DjsOptions options, CancellationToken token)
     {
+        using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Host);
+        CodeModeDiagnostics.HostRequestChars.Record(request.Length);
         try
         {
             using var doc = JsonDocument.Parse(request);
@@ -274,12 +332,17 @@ public sealed class DjsRuntime : IDisposable
             var response = Success(result);
             if (response.Length > options.MaxMessageChars)
                 throw new DjsHostException("Host result exceeds the character limit.");
+            CodeModeDiagnostics.HostResponseChars.Record(response.Length);
+            operation.Success();
             return response;
         }
         catch (Exception e)
         {
+            operation.Fail(e is OperationCanceledException ? "cancelled" : "error");
             // Do not send internal exceptions, paths or credentials to the guest.
-            return Failure(e);
+            var response = Failure(e);
+            CodeModeDiagnostics.HostResponseChars.Record(response.Length);
+            return response;
         }
     }
 
