@@ -59,10 +59,4 @@ dotnet test
 
 The self-test executes each known-correct reference script through the actual CodeMode AIFunction and scores the result. Reference scripts and expected answers are not supplied to the live model. The xUnit tests exercise the same fixtures and scorer. CI requires no API credentials.
 
-If the local .NET/MTP configuration prevents dotnet test, run the xUnit test project directly after building:
-
-```bash
-dotnet run --project tests/CatHerder.Agents.CodeMode.Tests -c Release
-```
-
-The live-provider results must be obtained separately; fixture tests do not establish live model success.
+The test project uses the standard VSTest/xUnit runner so it integrates with a parent solution's normal `dotnet test` command. The live-provider results must be obtained separately; fixture tests do not establish live model success.
