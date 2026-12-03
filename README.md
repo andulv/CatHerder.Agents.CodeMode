@@ -12,6 +12,8 @@ The primary compatibility target is the model-facing behavior of [Pi Codemode](h
 
 ## Documents
 
+- [Pi compatibility status](docs/pi-compatibility-status.md): Implemented compatibility changes, reference revision, and known differences.
+
 - [Usage and integration](docs/usage.md): Build, register CodeMode with MAF, configure tools and session state.
 
 - [Research and alternatives](docs/research.md): MAF CodeAct, Pi Codemode, djs and alternative runtimes.

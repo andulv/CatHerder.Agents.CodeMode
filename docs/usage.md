@@ -79,12 +79,28 @@ Current defaults are deliberately conservative. They are not Pi's exact defaults
 
 ## Implemented scope and differences
 
-The initial implementation provides JSON-compatible tools, alias normalization, ALL_TOOLS, BM25-style search, describeTool, describeNamespace, TypeScript declarations for common JSON schemas, text, console, exit, return, transactional store/load, concurrent tool calls, execution limits and the standard AIFunction adapter.
+The implementation provides JSON-compatible tools, alias normalization, ALL_TOOLS, field-weighted BM25 search, describeTool, describeNamespace, TypeScript declarations, text, console, exit, return, transactional store/load, concurrent tool calls, execution limits and the standard AIFunction adapter. See [Pi compatibility status](pi-compatibility-status.md) for the pinned reference and remaining differences.
 
-The implementation follows the documented behavior of upstream Pi commit 9f9eb42d977966e375cc42ec8cf432b32012dab3 and djs source commit 21eda41a0258f8a9501971e0ecf0936f5e5fecdc. The model-facing description is adapted for the available features and JSON transport. It is not a byte-for-byte port. The discovery ranking and schema renderer are subsets, not verified against all upstream fixtures.
+The implementation follows the documented behavior of upstream Pi commit 9f9eb42d977966e375cc42ec8cf432b32012dab3 and djs source commit 21eda41a0258f8a9501971e0ecf0936f5e5fecdc. The model-facing description is adapted for the available features and JSON transport. It is not a byte-for-byte port. The declaration renderer and field-weighted search ranker are adapted from upstream Pi. Selected reference fixtures are in the test suite; complete upstream differential testing remains outstanding.
 
-Not implemented: image(), models.*, full Pi declaration parity, exact token-based output truncation, provider-specific free-form tool transport, durable snapshots/replay, automatic MAF context-provider registration, or application-specific authorization/middleware adapters. No live model provider or public multi-tenant deployment has been tested.
+Optional image() output is available for providers supporting multimodal function results. Not implemented: models.*, full upstream fixture parity, exact token-based output truncation, provider-specific free-form tool transport, durable snapshots/replay, automatic MAF context-provider registration, or application-specific authorization/middleware adapters. The user reported successful live text-only sample runs with GPT-6 Luna and Fireworks GLM-5p3-Flash; the new multimodal transport has not been tested against a live provider. No public multi-tenant deployment has been tested.
 
 ## Tests
 
 The tests cover the original djs viability probe, runtime round trips with Unicode and structured data, parallel calls, cancellation, fuel and call limits, fresh VM isolation, the scripting API, discovery, output, store rollback, early exit, deferred exposure, and the Microsoft.Extensions.AI/MAF invocation path using a deterministic fake client. The GitHub Actions workflow builds and tests the solution on Linux x64.
+
+## Image output
+
+Set `new CodeModeOptions { EnableImages = true }` only when the selected chat provider supports image content in function results. For example:
+
+```csharp
+var tools = CodeModeFunction.CreateLoadout(runtime, catalogue, dispatcher,
+    CodeModeMode.Only, options: new CodeModeOptions { EnableImages = true },
+    session: new CodeModeSession());
+```
+
+The script can call `image(dataUrl)`, `image({ image_url: dataUrl })`, or `image({ type: "image", data: base64, mimeType: "image/png" })`. It cannot retrieve a remote URL. The host checks base64, media signatures, per-image bytes and the aggregate output limit. It detects the media type from the bytes rather than trusting the declared type. These checks do not constitute full image decoding or validation.
+
+With image output, CodeModeFunction returns a collection of AIContent items including DataContent. Without images it continues to return a string. Do not enable images for Chat Completions or other transports unless you have verified that the adapter forwards image function results correctly. The Microsoft.Extensions.AI.OpenAI 10.11.1 Responses adapter has explicit support for IEnumerable<AIContent> function results. Test with the actual model before deployment.
+
+No temporary files are written by this feature. File access remains an explicit host capability.

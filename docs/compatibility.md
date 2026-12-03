@@ -1,6 +1,6 @@
 # Model-facing compatibility
 
-Status: proposed requirements. The selected upstream Pi commit is the authoritative reference for exact syntax and semantics.
+Status: design requirements. See [Pi compatibility status](pi-compatibility-status.md) for implemented features and known differences. The selected upstream Pi commit is the reference for syntax and semantics.
 
 ## Goal
 
