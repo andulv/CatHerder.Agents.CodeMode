@@ -22,6 +22,9 @@ if (args[0] == "--list")
 if (args[0] == "--self-test")
 {
     await TransportSelfTests.RunAsync();
+    using var probe = new DjsRuntime(FindWasm());
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+    await ProviderLoopSelfTests.RunAsync(probe, timeout.Token);
     return 0;
 }
 if (args.Length < 2 || !ProviderClients.Names.Contains(args[0]))
