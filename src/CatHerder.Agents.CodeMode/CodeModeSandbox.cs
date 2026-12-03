@@ -98,6 +98,7 @@ public sealed class CodeModeSandbox
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(code);
+        cancellationToken.ThrowIfCancellationRequested();
         using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Script);
         var watch = Stopwatch.StartNew();
         var state = new ExecutionState(_options, store);
@@ -115,16 +116,29 @@ public sealed class CodeModeSandbox
             var data = JsonSerializer.Serialize(new { catalogue = _catalogueData, code = source.Code, images = _options.EnableImages });
             await _runtime.ExecuteCoreAsync(Prelude, Dispatch, state.Control,
                 source.Runtime, cancellationToken, data).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!state.Completed)
                 throw new DjsException(DjsErrorKind.Script, "Script terminated without a valid completion.");
             operation.Success();
             return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars, SnapshotCalls());
+        }
+        catch (DjsException) when (cancellationToken.IsCancellationRequested)
+        {
+            operation.Fail("cancelled");
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
         catch (DjsException e)
         {
             operation.Fail(CodeModeDiagnostics.Outcome(e.Kind));
             return new(false, null, state.Output.ToArray(), EmptyWrites(), new(e.Kind, e.Message),
                 watch.Elapsed, outputChars, SnapshotCalls());
+        }
+        catch (JsonException) when (cancellationToken.IsCancellationRequested)
+        {
+            operation.Fail("cancelled");
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
         catch (JsonException)
         {
@@ -165,6 +179,7 @@ public sealed class CodeModeSandbox
                         toolOperation.Tag("codemode.tool.name", entry.Tool.Name);
                         try
                         {
+                            ct.ThrowIfCancellationRequested();
                             var value = await dispatcher(entry.Tool, args[1], ct).ConfigureAwait(false);
                             trace.Status = "ok";
                             toolOperation.Success();

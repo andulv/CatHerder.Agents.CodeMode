@@ -27,6 +27,9 @@ public sealed class CodeModeSession
         try
         {
             var result = await sandbox.ExecuteAsync(code, dispatcher, _values, cancellationToken).ConfigureAwait(false);
+            // Commit point: cancellation observed before this check discards all staged writes.
+            // Once the check passes, apply the complete transaction under the session gate.
+            cancellationToken.ThrowIfCancellationRequested();
             if (result.Ok)
             {
                 foreach (var key in result.StoreWrites.Delete) _values.Remove(key);

@@ -61,6 +61,7 @@ public sealed class CodeModeFunction : AIFunction
     protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!arguments.TryGetValue("code", out var raw))
             return "Script failed\nScript error: Missing code argument.";
         var code = raw switch
@@ -74,6 +75,7 @@ public sealed class CodeModeFunction : AIFunction
         var result = _session is null
             ? await _sandbox.ExecuteAsync(code, Dispatch, cancellationToken: cancellationToken).ConfigureAwait(false)
             : await _session.ExecuteAsync(_sandbox, code, Dispatch, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         return _enableImages && result.Output.Any(x => x.Image is not null)
             ? result.FormatContentForModel() : result.FormatForModel();
 
@@ -93,6 +95,7 @@ public sealed class CodeModeFunction : AIFunction
                     throw new DjsHostException("Duplicate tool argument.");
             }
             // The dispatcher, not CodeMode, is the authorization/approval/audit boundary.
+            ct.ThrowIfCancellationRequested();
             var value = await _dispatcher(function, nested, arguments, ct).ConfigureAwait(false);
             return value switch
             {

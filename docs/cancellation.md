@@ -1,0 +1,19 @@
+# Cancel an agent turn
+
+Pass the application's turn cancellation token to MAF. For example:
+
+```csharp
+await agent.RunAsync(prompt, session, cancellationToken: turnToken);
+```
+
+For streaming, pass the same token to RunStreamingAsync and cancel the turn when the user presses Stop. The application owns the CancellationTokenSource. Do not cancel a shared runtime or unrelated agent sessions to stop one turn.
+
+CodeMode propagates the token through the AIFunction, session gate, guest interrupt and nested dispatcher. Pass the nested token into asynchronous tools and network requests. An observed caller cancellation throws OperationCanceledException; it is not a script result for the model. MAF and the provider must also honor cancellation. A tool already admitted at the cancellation boundary may still run with a cancelled token.
+
+## Session commit
+
+A successful script stages changes. CodeModeSession checks cancellation under its gate immediately before applying all staged writes. This check is the commit point: if cancellation was observed before it, the changes are discarded. Once the check passes, all writes are applied without interruption. Later cancellation does not reverse a completed commit, even if the enclosing agent turn reports cancellation. A host that manages CodeModeStoreWrites must implement the same policy for its own commit.
+
+## Limits
+
+Cancellation requests are cooperative for host code. A guest can terminate while an asynchronous host tool remains active. Do not dispose application scopes or claim external effects are undone simply because the agent turn stopped. Synchronously blocking tools/cancellation callbacks and runtime shutdown require separate lifecycle work. See [the plan](plans/cancellation-execution-lifecycle.md) and [diagnostics](diagnostics.md).

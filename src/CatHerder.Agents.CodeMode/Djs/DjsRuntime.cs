@@ -49,8 +49,15 @@ public sealed class DjsRuntime : IDisposable
         {
             var value = await ExecuteMeasuredAsync(code, host, control, options, cancellationToken, initialData, operation)
                 .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             operation.Success();
             return value;
+        }
+        catch (DjsException) when (cancellationToken.IsCancellationRequested)
+        {
+            operation.Fail("cancelled");
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
         }
         catch (DjsException e) { operation.Fail(CodeModeDiagnostics.Outcome(e.Kind)); throw; }
         catch (OperationCanceledException) { operation.Fail("cancelled"); throw; }
@@ -62,6 +69,7 @@ public sealed class DjsRuntime : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(code);
+        cancellationToken.ThrowIfCancellationRequested();
         options ??= new();
         options.Validate();
         if (Encoding.UTF8.GetByteCount(code) > options.MaxSourceBytes)
@@ -101,6 +109,7 @@ public sealed class DjsRuntime : IDisposable
                 if (vm <= 0) throw new DjsException(DjsErrorKind.Sandbox, abi.ErrorText());
                 abi.CheckLayout(vm);
 
+                token.ThrowIfCancellationRequested();
                 Start(abi, vm, code, initialData);
                 var fuel = options.Fuel;
                 while (true)
@@ -112,6 +121,7 @@ public sealed class DjsRuntime : IDisposable
                     int status;
                     try { status = abi.Op(DjsOp.Run, vm, Math.Min(fuel, 100_000), t: fuel); }
                     finally { vmSeconds += Stopwatch.GetElapsedTime(runStart).TotalSeconds; }
+                    token.ThrowIfCancellationRequested();
                     var consumed = unchecked((uint)abi.Op(DjsOp.FuelUsed, vm));
                     fuelUsed += consumed;
                     fuel = (int)Math.Max(0L, fuel - (long)consumed);
@@ -126,6 +136,7 @@ public sealed class DjsRuntime : IDisposable
                         throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");
                     for (var i = 0; i < count; i++)
                     {
+                        token.ThrowIfCancellationRequested();
                         var id = DjsAbi.Word(ids, i * 4);
                         var request = ReadRequest(abi, vm, id);
                         issued++;
@@ -141,7 +152,9 @@ public sealed class DjsRuntime : IDisposable
                             using var doc = JsonDocument.Parse(request);
                             var (name, args) = ParseRequest(doc.RootElement);
                             if (control is null) throw new DjsHostException("Control capability unavailable.");
+                            token.ThrowIfCancellationRequested();
                             var result = control(name, args);
+                            token.ThrowIfCancellationRequested();
                             if (result.Complete)
                             {
                                 abi.Op(DjsOp.Abort, vm);
@@ -149,11 +162,19 @@ public sealed class DjsRuntime : IDisposable
                             }
                             Settle(abi, vm, id, Success(result.Value));
                         }
-                        catch (DjsHostException e) { Settle(abi, vm, id, Failure(e)); }
+                        catch (DjsHostException e)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            Settle(abi, vm, id, Failure(e));
+                        }
                         continue;
                     }
                     if (status is 0 or 1)
-                        return ReadResult(abi, vm, status == 1);
+                    {
+                        var value = ReadResult(abi, vm, status == 1);
+                        token.ThrowIfCancellationRequested();
+                        return value;
+                    }
                     if (status == 8) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
                     if (status == 9)
                     {
