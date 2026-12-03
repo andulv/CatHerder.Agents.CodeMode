@@ -16,7 +16,7 @@ The download script extracts only the WASM file and upstream license texts. It d
 From the repository root:
 
     bash scripts/fetch-djs.sh
-    dotnet test --filter FullyQualifiedName~DjsProofOfConceptTests
+    dotnet test --filter-class CatHerder.Agents.CodeMode.Tests.DjsProofOfConceptTests
 
 Missing WASM or an ABI mismatch fails the test, rather than silently skipping it. Run dotnet test without a filter for the entire suite after fetching the module.
 

@@ -42,7 +42,7 @@ public sealed class DjsProofOfConceptTests
         Assert.Equal((1, 21), vm.ReadIntegerCall(id));
 
         // Real asynchronous C# operation, with the guest suspended.
-        await Task.Delay(10);
+        await Task.Delay(10, TestContext.Current.CancellationToken);
         vm.ResolveString(id, """{"n":21,"name":"Bergen"}""");
 
         Assert.Equal(0, vm.Run());
