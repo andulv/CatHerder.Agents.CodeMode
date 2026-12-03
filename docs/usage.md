@@ -4,7 +4,7 @@ Status: initial implementation, suitable for development and integration experim
 
 ## Build
 
-Install the .NET 10 SDK. Run these commands from the repository root:
+Install the .NET 11 SDK. Run these commands from the repository root:
 
     bash scripts/fetch-djs.sh
     dotnet test
