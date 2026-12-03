@@ -1,0 +1,246 @@
+using System.Buffers.Binary;
+using System.Text;
+using System.Text.Json;
+using Wasmtime;
+
+namespace CatHerder.Agents.CodeMode.Djs;
+
+public delegate ValueTask<JsonElement> DjsHostCall(string name, JsonElement arguments, CancellationToken cancellationToken);
+
+/// <summary>
+/// Compiles a trusted djs module once. Each execution gets a fresh Wasmtime store and VM.
+/// Dispose only after all executions have finished. Host calls must enforce authorization.
+/// </summary>
+public sealed class DjsRuntime : IDisposable
+{
+    private readonly Engine _engine;
+    private readonly Module _module;
+    private readonly byte[] _baseImage;
+    private bool _disposed;
+
+    public DjsRuntime(string wasmPath)
+    {
+        var bytes = File.ReadAllBytes(wasmPath);
+        _baseImage = DjsAbi.ReadCustomSection(bytes, "djs_base");
+        using var config = new Config().WithFuelConsumption(true);
+        _engine = new Engine(config);
+        try { _module = Module.FromBytes(_engine, "djs", bytes); }
+        catch { _engine.Dispose(); throw; }
+    }
+
+    /// <summary>
+    /// Runs an async JavaScript body. callHost(name, args) is a JSON-compatible async capability.
+    /// JavaScript undefined as a top-level result becomes JSON null.
+    /// </summary>
+    public async Task<JsonElement> ExecuteAsync(string code, DjsHostCall? host = null,
+        DjsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(code);
+        options ??= new();
+        options.Validate();
+        if (Encoding.UTF8.GetByteCount(code) > options.MaxSourceBytes)
+            throw new DjsException(DjsErrorKind.Limit, "Script exceeds the source limit.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(options.Timeout);
+        var token = deadline.Token;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            using var store = new Store(_engine);
+            store.SetLimits(memorySize: options.WasmMemoryBytes);
+            store.Fuel = options.WasmFuel;
+            using var linker = new Linker(_engine);
+            linker.Define("env", "djs_interrupt", Function.FromCallback(store,
+                () => token.IsCancellationRequested ? 1 : 0));
+            var instance = linker.Instantiate(store, _module);
+            var abi = new DjsAbi(instance.GetFunction("djs") ??
+                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs export."),
+                instance.GetMemory("memory") ??
+                throw new DjsException(DjsErrorKind.Sandbox, "Missing djs memory."), options.MaxMessageChars);
+            if (abi.Op(DjsOp.AbiVersion) != DjsAbi.Version)
+                throw new DjsException(DjsErrorKind.Sandbox, "Unsupported djs ABI version.");
+            abi.Write(abi.Op(DjsOp.BaseCodedPointer, _baseImage.Length), _baseImage);
+            var vm = abi.Op(DjsOp.NewVm, options.HeapBytes, 1); // frozen builtins
+            if (vm <= 0) throw new DjsException(DjsErrorKind.Sandbox, abi.ErrorText());
+            abi.CheckLayout(vm);
+
+            Start(abi, vm, code);
+            var pending = new Dictionary<int, Task<string>>();
+            var issued = 0;
+            var fuel = options.Fuel;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                if (fuel <= 0) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
+                abi.Op(DjsOp.SetNow, vm, t: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                var status = abi.Op(DjsOp.Run, vm, Math.Min(fuel, 100_000), t: fuel);
+                var consumed = unchecked((uint)abi.Op(DjsOp.FuelUsed, vm));
+                fuel = (int)Math.Max(0L, fuel - (long)consumed);
+
+                // Read all arguments before resuming the VM (GC can move them).
+                var count = abi.Op(DjsOp.NewHostCalls, vm);
+                if (count < 0 || count > options.MaxHostCalls - issued ||
+                    count > options.MaxConcurrentHostCalls - pending.Count)
+                    throw new DjsException(DjsErrorKind.Limit, "Host call limit exceeded.");
+                var ids = abi.Out(checked(count * 4));
+                if (ids.Length != count * 4)
+                    throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");
+                for (var i = 0; i < count; i++)
+                {
+                    var id = DjsAbi.Word(ids, i * 4);
+                    var request = ReadRequest(abi, vm, id);
+                    issued++;
+                    pending.Add(id, DispatchAsync(request, host, options, token));
+                }
+
+                if (status is 0 or 1)
+                    return ReadResult(abi, vm, status == 1);
+                if (status == 8) throw new DjsException(DjsErrorKind.Fuel, "Script fuel exhausted.");
+                if (status == 9)
+                {
+                    token.ThrowIfCancellationRequested();
+                    throw new DjsException(DjsErrorKind.Sandbox, "Guest interrupted.");
+                }
+                if (status is not (2 or 4))
+                    throw new DjsException(DjsErrorKind.Sandbox, $"Unexpected djs status {status}.");
+                if (status == 4 && pending.Count == 0)
+                    throw new DjsException(DjsErrorKind.Script, "Script is waiting on a promise that cannot settle.");
+                if (status == 4 && !pending.Values.Any(task => task.IsCompleted))
+                    await Task.WhenAny(pending.Values).WaitAsync(token).ConfigureAwait(false);
+
+                foreach (var (id, task) in pending.ToArray())
+                {
+                    if (!task.IsCompleted) continue;
+                    var response = await task.ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    var value = abi.DecodeString(vm, response);
+                    try
+                    {
+                        if (abi.Op(DjsOp.Resolve, vm, id, 1, value) != 0)
+                            throw new DjsException(DjsErrorKind.Sandbox, "Cannot settle host call.");
+                    }
+                    finally { abi.Op(DjsOp.FreeHandle, vm, value); }
+                    pending.Remove(id);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && token.IsCancellationRequested)
+        {
+            throw new DjsException(DjsErrorKind.Timeout, "Script deadline exceeded.");
+        }
+        catch (WasmtimeException e)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new DjsException(DjsErrorKind.Sandbox, "WASM execution failed.", e);
+        }
+        finally
+        {
+            // A tool that ignores cancellation may continue; the host owns its lifetime.
+            deadline.Cancel();
+        }
+    }
+
+    private static void Start(DjsAbi abi, int vm, string code)
+    {
+        var name = Encoding.UTF8.GetBytes("codemode.js");
+        var parameters = Encoding.UTF8.GetBytes("__bridge");
+        var script = Encoding.UTF8.GetBytes("""
+            const stringify = JSON.stringify;
+            const parse = JSON.parse;
+            const callHost = async (name, args) => {
+                const reply = parse(await __bridge(stringify([name, args])));
+                if (!reply.ok) throw new Error(reply.error);
+                return reply.value;
+            };
+            const value = await (async () => {
+            """ + "\n" + code + "\n" + """
+            })();
+            return stringify(value) ?? "null";
+            """);
+        abi.Stage([.. name, .. parameters, .. script]);
+        var fn = abi.Op(DjsOp.Compile, vm, 1, name.Length, parameters.Length, script.Length);
+        if (fn <= 0) throw new DjsException(DjsErrorKind.Script, abi.ErrorText());
+        var functionName = Encoding.UTF8.GetBytes("__bridge");
+        abi.Stage(functionName);
+        var host = abi.Op(DjsOp.NewAsyncHostFunction, vm, 1, functionName.Length);
+        if (host <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Cannot create host capability.");
+        Span<byte> argument = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(argument, host);
+        abi.Stage(argument);
+        if (abi.Op(DjsOp.Call, vm, fn, 0, 1) != 0)
+            throw new DjsException(DjsErrorKind.Sandbox, "Cannot start script.");
+    }
+
+    private static string ReadRequest(DjsAbi abi, int vm, int id)
+    {
+        if (abi.Op(DjsOp.HostCallInfo, vm, id) != 1)
+            throw new DjsException(DjsErrorKind.Script, "Host bridge requires one JSON argument.");
+        var bytes = abi.Out(24);
+        if (bytes.Length != 24 || DjsAbi.Word(bytes, 0) != id || DjsAbi.Word(bytes, 4) != 1)
+            throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call record.");
+        return abi.ReadString(vm, DjsAbi.Word(bytes, 16), unchecked((uint)DjsAbi.Word(bytes, 20)));
+    }
+
+    private static async Task<string> DispatchAsync(string request, DjsHostCall? host,
+        DjsOptions options, CancellationToken token)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(request);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 2 ||
+                root[0].ValueKind != JsonValueKind.String || host is null)
+                throw new DjsHostException("Invalid or unavailable host capability.");
+            token.ThrowIfCancellationRequested();
+            var result = await host(root[0].GetString()!, root[1].Clone(), token).ConfigureAwait(false);
+            var response = JsonSerializer.Serialize(new { ok = true, value = result.ValueKind == JsonValueKind.Undefined
+                ? JsonSerializer.SerializeToElement<object?>(null) : result });
+            if (response.Length > options.MaxMessageChars)
+                throw new DjsHostException("Host result exceeds the character limit.");
+            return response;
+        }
+        catch (Exception e)
+        {
+            // Do not send internal exceptions, paths or credentials to the guest.
+            var message = e is DjsHostException ? e.Message : "Host operation failed.";
+            if (message.Length > 512) message = message[..512];
+            return JsonSerializer.Serialize(new { ok = false, error = message });
+        }
+    }
+
+    private static JsonElement ReadResult(DjsAbi abi, int vm, bool threw)
+    {
+        var handle = abi.Op(DjsOp.Result, vm);
+        if (handle <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Missing script result.");
+        try
+        {
+            var state = abi.Op(DjsOp.PromiseState, vm, handle);
+            if (state == 1) throw new DjsException(DjsErrorKind.Script, "Result promise cannot settle.");
+            if (state is 2 or 3)
+            {
+                var settled = DjsAbi.Word(abi.Out(4), 0);
+                abi.Op(DjsOp.FreeHandle, vm, handle);
+                handle = settled;
+                threw = state == 3;
+            }
+            if (threw)
+            {
+                abi.Op(DjsOp.Display, vm, handle);
+                throw new DjsException(DjsErrorKind.Script, abi.ErrorText());
+            }
+            using var doc = JsonDocument.Parse(abi.ReadHandleString(vm, handle));
+            return doc.RootElement.Clone();
+        }
+        finally { abi.Op(DjsOp.FreeHandle, vm, handle); }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _module.Dispose();
+        _engine.Dispose();
+    }
+}
