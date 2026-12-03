@@ -8,9 +8,11 @@ namespace CatHerder.Agents.CodeMode;
 public sealed record CodeModeOutput(string Text, bool Console = false, CodeModeImage? Image = null);
 public sealed record CodeModeStoreWrites(IReadOnlyDictionary<string, JsonElement> Set, IReadOnlyList<string> Delete);
 public sealed record CodeModeError(DjsErrorKind Kind, string Message);
+public sealed record CodeModeCall(string Name, string Status);
 
 public sealed record CodeModeResult(bool Ok, JsonElement? Value, IReadOnlyList<CodeModeOutput> Output,
-    CodeModeStoreWrites StoreWrites, CodeModeError? Error, TimeSpan Duration, int ModelOutputChars = 40_000)
+    CodeModeStoreWrites StoreWrites, CodeModeError? Error, TimeSpan Duration, int ModelOutputChars = 40_000,
+    IReadOnlyList<CodeModeCall>? Calls = null)
 {
     private List<CodeModeOutput> FormatItems()
     {
@@ -30,7 +32,11 @@ public sealed record CodeModeResult(bool Ok, JsonElement? Value, IReadOnlyList<C
         {
             var prefix = Error.Kind == DjsErrorKind.Timeout ? "Script timed out: " :
                 Error.Kind == DjsErrorKind.Script ? "" : "Script sandbox failed: ";
-            items.Add(new("Script error:\n" + prefix + Error.Message));
+            var summary = Calls is { Count: > 0 }
+                ? "Tool calls made before the failure (they are not undone): " +
+                    string.Join(", ", Calls.Select(c => $"{c.Name} ({c.Status})"))
+                : "No tool calls were made.";
+            items.Add(new("Script error:\n" + prefix + Error.Message + "\n\n" + summary));
         }
         var header = (Ok ? "Script completed" : "Script failed") + "\nWall time " +
             Duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + " seconds\nOutput:";

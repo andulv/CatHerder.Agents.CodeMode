@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -99,6 +100,7 @@ public sealed class CodeModeSandbox
         ArgumentNullException.ThrowIfNull(code);
         var watch = Stopwatch.StartNew();
         var state = new ExecutionState(_options, store);
+        var calls = new ConcurrentQueue<CallTrace>();
         var outputChars = _options.MaxModelOutputChars;
         try
         {
@@ -111,18 +113,20 @@ public sealed class CodeModeSandbox
                 source.Runtime, cancellationToken, data).ConfigureAwait(false);
             if (!state.Completed)
                 throw new DjsException(DjsErrorKind.Script, "Script terminated without a valid completion.");
-            return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars);
+            return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars, SnapshotCalls());
         }
         catch (DjsException e)
         {
             return new(false, null, state.Output.ToArray(), EmptyWrites(), new(e.Kind, e.Message),
-                watch.Elapsed, outputChars);
+                watch.Elapsed, outputChars, SnapshotCalls());
         }
         catch (JsonException)
         {
             return new(false, null, state.Output.ToArray(), EmptyWrites(),
-                new(DjsErrorKind.Script, "Invalid JSON bridge message."), watch.Elapsed, outputChars);
+                new(DjsErrorKind.Script, "Invalid JSON bridge message."), watch.Elapsed, outputChars, SnapshotCalls());
         }
+
+        CodeModeCall[] SnapshotCalls() => calls.Select(c => new CodeModeCall(c.Name, c.Status == "running" ? "cancelled" : c.Status)).ToArray();
 
         async ValueTask<JsonElement> Dispatch(string name, JsonElement args, CancellationToken ct)
         {
@@ -134,7 +138,16 @@ public sealed class CodeModeSandbox
                     var entry = _catalog.Find(toolName)
                         ?? throw new DjsHostException("Unknown or unavailable tool: " + toolName);
                     ct.ThrowIfCancellationRequested();
-                    return await dispatcher(entry.Tool, args[1], ct).ConfigureAwait(false);
+                    var trace = new CallTrace(entry.Id);
+                    calls.Enqueue(trace);
+                    try
+                    {
+                        var value = await dispatcher(entry.Tool, args[1], ct).ConfigureAwait(false);
+                        trace.Status = "ok";
+                        return value;
+                    }
+                    catch (OperationCanceledException) { trace.Status = "cancelled"; throw; }
+                    catch { trace.Status = "error"; throw; }
                 case "searchTools":
                     RequireArray(args, 2);
                     var query = RequireString(args[0]);
@@ -177,12 +190,22 @@ public sealed class CodeModeSandbox
             const searchTools = (query, options) => callHost("searchTools", [query, options]);
             const describeTool = async (name) => (await callHost("describeTool", name)) ?? undefined;
             const describeNamespace = async (name) => (await callHost("describeNamespace", name)) ?? undefined;
-            const __format = (value) => typeof value === "string" ? value : (JSON.stringify(value) ?? "undefined");
+            const __format = (value) => value === null || (typeof value !== "object" && typeof value !== "function")
+                ? String(value) : (JSON.stringify(value) ?? String(value));
+            const __consoleFormat = (value) => {
+                if (value instanceof Error) return String(value);
+                try { return __format(value); } catch (_) { return String(value); }
+            };
             const text = (value) => { signalHost("text", __format(value)); };
             const image = (value) => { signalHost("image", value); };
-            const __log = (...args) => { signalHost("console", args.map(__format).join(" ")); };
+            const __log = (...args) => { signalHost("console", args.map(__consoleFormat).join(" ")); };
             const console = Object.freeze({ log: __log, info: __log, warn: __log, error: __log, debug: __log });
-            const store = (key, value) => { signalHost("store", [key, value !== undefined, value]); };
+            const store = (key, value) => {
+                if (typeof key !== "string") throw new TypeError("store() expects a string key");
+                if (value !== undefined && JSON.stringify(value) === undefined)
+                    throw new TypeError("store() value is not JSON-serializable");
+                signalHost("store", [key, value !== undefined, value]);
+            };
             const load = (key) => { const r = signalHost("load", key); return r.found ? r.value : undefined; };
             const exit = () => { signalHost("exit", null); };
             // The user script has no lexical access to the bridge or host data.
@@ -192,10 +215,19 @@ public sealed class CodeModeSandbox
             const __values = [tools, ALL_TOOLS, searchTools, describeTool, describeNamespace,
                 text, console, store, load, exit];
             if (__input.images) { __params.push("image"); __values.push(image); }
-            const __script = new __AsyncFunction(...__params, __input.code);
-            const __scriptValue = await __script(...__values);
+            // Pi exposes read-only globals, including through globalThis and evaluated scripts.
+            for (let i = 0; i < __params.length; i++)
+                Object.defineProperty(globalThis, __params[i], { value: __values[i], enumerable: true });
+            const __script = new __AsyncFunction(__input.code);
+            const __scriptValue = await __script();
             signalHost("complete", [__scriptValue !== undefined, __scriptValue]);
             """;
+
+    private sealed class CallTrace(string name)
+    {
+        public string Name { get; } = name;
+        public volatile string Status = "running";
+    }
 
     private static CodeModeStoreWrites EmptyWrites() => new(new Dictionary<string, JsonElement>(), Array.Empty<string>());
 
