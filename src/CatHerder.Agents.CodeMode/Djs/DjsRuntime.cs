@@ -75,8 +75,15 @@ public sealed class DjsRuntime : IDisposable
         if (Encoding.UTF8.GetByteCount(code) > options.MaxSourceBytes)
             throw new DjsException(DjsErrorKind.Limit, "Script exceeds the source limit.");
 
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(options.Timeout);
+        // Forward caller/deadline cancellation through a guarded callback. A throwing
+        // tool callback must not escape into the caller's Cancel() or a timer thread.
+        using var deadline = new CancellationTokenSource();
+        using var timer = new CancellationTokenSource();
+        using var callerRegistration = cancellationToken.UnsafeRegister(
+            static state => RequestCancellation((CancellationTokenSource)state!), deadline);
+        using var timerRegistration = timer.Token.UnsafeRegister(
+            static state => RequestCancellation((CancellationTokenSource)state!), deadline);
+        timer.CancelAfter(options.Timeout);
         var token = deadline.Token;
         var pending = new Dictionary<int, Task<string>>();
         var issued = 0;
@@ -210,6 +217,11 @@ public sealed class DjsRuntime : IDisposable
                 operation.Tag("codemode.runtime.wasm.memory.size", bytes);
             }
         }
+        catch (DjsException) when (token.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new DjsException(DjsErrorKind.Timeout, "Script deadline exceeded.");
+        }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && token.IsCancellationRequested)
         {
             throw new DjsException(DjsErrorKind.Timeout, "Script deadline exceeded.");
@@ -238,7 +250,18 @@ public sealed class DjsRuntime : IDisposable
             operation.Tag("codemode.runtime.vm.run.seconds", vmSeconds);
             operation.Tag("codemode.runtime.host.wait.seconds", waitSeconds);
             // A tool that ignores cancellation may continue; the host owns its lifetime.
-            deadline.Cancel();
+            RequestCancellation(deadline);
+        }
+    }
+
+    private static void RequestCancellation(CancellationTokenSource source)
+    {
+        try { source.Cancel(throwOnFirstException: false); }
+        catch (AggregateException)
+        {
+            // All callbacks have been attempted. Keep the original guest outcome.
+            // Do not attach exception contents to telemetry or the model result.
+            CodeModeDiagnostics.CancellationCallbackFailures.Add(1);
         }
     }
 

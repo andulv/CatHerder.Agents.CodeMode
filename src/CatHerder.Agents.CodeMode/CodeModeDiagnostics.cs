@@ -35,6 +35,7 @@ public static class CodeModeDiagnostics
     internal static readonly Histogram<long> HostCallsIssued = Meter.CreateHistogram<long>("codemode.runtime.host.calls", "{call}");
     internal static readonly Histogram<long> PeakPending = Meter.CreateHistogram<long>("codemode.runtime.host.pending.peak", "{call}");
     internal static readonly Histogram<long> OutstandingAtEnd = Meter.CreateHistogram<long>("codemode.runtime.host.outstanding_at_end", "{call}");
+    internal static readonly Counter<long> CancellationCallbackFailures = Meter.CreateCounter<long>("codemode.runtime.cancellation.callback_failures", "{event}");
     internal static readonly Counter<long> OutputTruncated = Meter.CreateCounter<long>("codemode.output.truncated", "{result}");
 
     internal enum Kind { Script, Runtime, Host, Tool, SessionWait, SessionHold }

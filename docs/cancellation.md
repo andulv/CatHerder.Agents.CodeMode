@@ -17,3 +17,9 @@ A successful script stages changes. CodeModeSession checks cancellation under it
 ## Limits
 
 Cancellation requests are cooperative for host code. A guest can terminate while an asynchronous host tool remains active. Do not dispose application scopes or claim external effects are undone simply because the agent turn stopped. Synchronously blocking tools/cancellation callbacks and runtime shutdown require separate lifecycle work. See [the plan](plans/cancellation-execution-lifecycle.md) and [diagnostics](diagnostics.md).
+
+## Termination outcomes
+
+Caller cancellation propagates to the caller. A script deadline returns a timeout error from the sandbox. Fuel exhaustion remains a separate limit. Explicit exit and normal return can succeed while unused host calls are still active; unfinished calls receive cancellation. Tool-local cancellation becomes a recoverable host error unless the enclosing execution is cancelled.
+
+Cancellation callback exceptions are contained at the bridge cancellation boundary and counted in `codemode.runtime.cancellation.callback_failures`. They do not replace the guest outcome or escape a deadline timer. Cancellation callbacks must still return promptly; this does not isolate blocking callbacks or arbitrary synchronous host code.

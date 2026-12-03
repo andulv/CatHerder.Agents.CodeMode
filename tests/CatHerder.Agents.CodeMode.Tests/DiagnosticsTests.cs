@@ -149,6 +149,33 @@ public sealed class DiagnosticsTests
         Assert.Contains(capture.Spans, x => x.OperationName == "codemode.session.wait" && Equals(x.GetTagItem("codemode.outcome"), "cancelled"));
     }
 
+    [Fact]
+    public async Task CancellationBetweenScriptSuccessAndSessionCommitDiscardsWrites()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, []);
+        var session = new CodeModeSession();
+        var ct = TestContext.Current.CancellationToken;
+        static ValueTask<JsonElement> NoCalls(CodeModeTool _, JsonElement __, CancellationToken ___)
+            => throw new InvalidOperationException("Unexpected call.");
+        Assert.True((await session.ExecuteAsync(sandbox, "store('old',7);", NoCalls, ct)).Ok);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var capture = new Capture();
+        // The script activity stops after successful script completion but before the
+        // session receives the result. This is a deterministic commit-boundary trigger.
+        capture.OnStopped = a =>
+        {
+            if (a.OperationName == "codemode.script") cancel.Cancel();
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.ExecuteAsync(sandbox, "store('old',undefined); store('new',9);", NoCalls, cancel.Token));
+        capture.OnStopped = null;
+        var next = await session.ExecuteAsync(sandbox, "return [load('old'),typeof load('new')];", NoCalls, ct);
+        Assert.True(next.Ok, next.Error?.Message);
+        Assert.Equal(7, next.Value!.Value[0].GetInt32());
+        Assert.Equal("undefined", next.Value.Value[1].GetString());
+    }
+
     private sealed class Capture : IDisposable
     {
         internal sealed record Value(string Name, double Number, KeyValuePair<string, object?>[] Tags);

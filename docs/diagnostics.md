@@ -38,6 +38,7 @@ The operation names are fixed: script, runtime, host, tool, session.wait, sessio
 | runtime.host.calls | Histogram, calls | Async bridge calls issued per execution |
 | runtime.host.pending.peak | Histogram, calls | Peak size of pending bridge task dictionary, including completed but unsettled calls |
 | runtime.host.outstanding_at_end | Histogram, calls | Incomplete bridge tasks immediately before cancellation in runtime finally |
+| runtime.cancellation.callback_failures | Counter, events | Cancellation requests with one or more throwing tool callbacks; no exception payload |
 | output.truncated | Counter, results | Model output formatting truncations; counts formatting calls, not unique scripts |
 
 The first four instruments use the fixed operation label. Completion and duration also use the fixed outcome label. Other instruments have no labels. In particular, tool names, session IDs and trace IDs are not metric labels. Session measurements are not global stored-byte estimates.
