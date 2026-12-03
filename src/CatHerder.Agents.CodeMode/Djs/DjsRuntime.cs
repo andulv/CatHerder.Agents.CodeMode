@@ -40,7 +40,8 @@ public sealed class DjsRuntime : IDisposable
         => ExecuteCoreAsync(code, host, null, options, cancellationToken);
 
     internal async Task<JsonElement> ExecuteCoreAsync(string code, DjsHostCall? host,
-        DjsControlCall? control, DjsOptions? options, CancellationToken cancellationToken)
+        DjsControlCall? control, DjsOptions? options, CancellationToken cancellationToken,
+        string? initialData = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(code);
@@ -73,7 +74,7 @@ public sealed class DjsRuntime : IDisposable
             if (vm <= 0) throw new DjsException(DjsErrorKind.Sandbox, abi.ErrorText());
             abi.CheckLayout(vm);
 
-            Start(abi, vm, code);
+            Start(abi, vm, code, initialData);
             var pending = new Dictionary<int, Task<string>>();
             var issued = 0;
             var fuel = options.Fuel;
@@ -164,10 +165,10 @@ public sealed class DjsRuntime : IDisposable
         }
     }
 
-    private static void Start(DjsAbi abi, int vm, string code)
+    private static void Start(DjsAbi abi, int vm, string code, string? initialData)
     {
         var name = Encoding.UTF8.GetBytes("codemode.js");
-        var parameters = Encoding.UTF8.GetBytes("__bridge\n__signal");
+        var parameters = Encoding.UTF8.GetBytes("__bridge\n__signal\n__data");
         var script = Encoding.UTF8.GetBytes("""
             const stringify = JSON.stringify;
             const parse = JSON.parse;
@@ -197,11 +198,13 @@ public sealed class DjsRuntime : IDisposable
         abi.Stage(signalName);
         var signal = abi.Op(DjsOp.NewSyncHostFunction, vm, 2, signalName.Length);
         if (signal <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Cannot create control capability.");
-        Span<byte> arguments = stackalloc byte[8];
+        var data = initialData is null ? 0 : abi.DecodeString(vm, initialData);
+        Span<byte> arguments = stackalloc byte[12];
         BinaryPrimitives.WriteInt32LittleEndian(arguments, host);
         BinaryPrimitives.WriteInt32LittleEndian(arguments[4..], signal);
+        BinaryPrimitives.WriteInt32LittleEndian(arguments[8..], data);
         abi.Stage(arguments);
-        if (abi.Op(DjsOp.Call, vm, fn, 0, 2) != 0)
+        if (abi.Op(DjsOp.Call, vm, fn, 0, 3) != 0)
             throw new DjsException(DjsErrorKind.Sandbox, "Cannot start script.");
     }
 

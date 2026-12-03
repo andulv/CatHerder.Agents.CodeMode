@@ -14,6 +14,7 @@ public sealed class CodeModeSandbox
     private readonly DjsRuntime _runtime;
     private readonly CodeModeCatalog _catalog;
     private readonly CodeModeOptions _options;
+    private readonly string _catalogueJson;
 
     public CodeModeSandbox(DjsRuntime runtime, IEnumerable<CodeModeTool> tools, CodeModeOptions? options = null)
     {
@@ -26,6 +27,8 @@ public sealed class CodeModeSandbox
             InputSchema = CloneSchema(t.InputSchema),
             OutputSchema = CloneSchema(t.OutputSchema)
         }));
+        _catalogueJson = JsonSerializer.Serialize(_catalog.Entries.Select(e =>
+            new { name = e.Tool.Name, id = e.Id, description = e.Description }));
     }
 
     private static JsonElement CloneSchema(JsonElement schema)
@@ -82,8 +85,8 @@ public sealed class CodeModeSandbox
         {
             var source = CodeModeSource.Parse(code, _options);
             outputChars = source.ModelOutputChars;
-            var result = await _runtime.ExecuteCoreAsync(BuildScript(source.Code), Dispatch, state.Control,
-                source.Runtime, cancellationToken).ConfigureAwait(false);
+            await _runtime.ExecuteCoreAsync(BuildScript(source.Code), Dispatch, state.Control,
+                source.Runtime, cancellationToken, _catalogueJson).ConfigureAwait(false);
             if (!state.Completed)
                 throw new DjsException(DjsErrorKind.Script, "Script terminated without a valid completion.");
             return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars);
@@ -138,14 +141,10 @@ public sealed class CodeModeSandbox
         }
     }
 
-    private string BuildScript(string code)
+    private static string BuildScript(string code)
     {
-        var catalogue = JsonSerializer.Serialize(_catalog.Entries.Select(e =>
-            new { name = e.Tool.Name, id = e.Id, description = e.Description }));
         return """
-            const __catalogue = JSON.parse(
-            """ + JsonSerializer.Serialize(catalogue) + """
-            );
+            const __catalogue = JSON.parse(__data);
             const tools = Object.create(null);
             for (const entry of __catalogue) {
                 const invoke = (args) => callHost("tool", [entry.name, args]);

@@ -150,6 +150,37 @@ public sealed class CodeModeSandboxTests
     }
 
     [Fact]
+    public async Task CatalogueTravelsAsDataNotSource()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var tools = Enumerable.Range(0, 64).Select(i => new CodeModeTool("tool_" + i, new string('a', 512), Deferred: true));
+        var sandbox = new CodeModeSandbox(runtime, tools, new() { Runtime = new() { MaxSourceBytes = 4096 } });
+        var result = await sandbox.ExecuteAsync("return ALL_TOOLS.length;", NoCalls,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(64, result.Value!.Value.GetInt32());
+    }
+
+    [Fact]
+    public async Task UnawaitedToolReceivesCancellationOnCompletion()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var sandbox = new CodeModeSandbox(runtime, [ReadTool]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = await sandbox.ExecuteAsync("tools.read({id:1}); return 42;", async (_, _, ct) =>
+        {
+            started.TrySetResult();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return default; }
+            finally { stopped.TrySetResult(); }
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(42, result.Value!.Value.GetInt32());
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public void AliasCollisionRejected()
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
