@@ -12,7 +12,7 @@ internal enum DjsOp
     NewVm = 13, ArenaPointer = 16, ArenaLength = 17, Compile = 19,
     NewSyncHostFunction = 24, NewAsyncHostFunction = 25, DecodeWire = 27, HandleBits = 30, FreeHandle = 31,
     Display = 32, Call = 33, Run = 34, FuelUsed = 35, SetNow = 36, Abort = 41,
-    Result = 42, HostCall = 44, HostCallInfo = 45, NewHostCalls = 46, PromiseState = 48, Resolve = 49
+    Result = 42, Outcome = 43, HostCall = 44, HostCallInfo = 45, NewHostCalls = 46, PromiseState = 48, Resolve = 49
 }
 
 internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)

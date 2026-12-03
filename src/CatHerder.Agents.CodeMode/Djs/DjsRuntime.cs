@@ -190,6 +190,15 @@ public sealed class DjsRuntime : IDisposable
                     }
                     if (status is not (2 or 4))
                         throw new DjsException(DjsErrorKind.Sandbox, $"Unexpected djs status {status}.");
+                    // djs IDLE can mean the entry promise has settled while unused
+                    // async host calls remain open. Follow the upstream vm_outcome
+                    // protocol before waiting for those calls.
+                    if (status == 4 && TryReadSettledOutcome(abi, vm, out var settled))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        abi.Op(DjsOp.Abort, vm);
+                        return settled;
+                    }
                     if (status == 4 && pending.Count == 0)
                         throw new DjsException(DjsErrorKind.Script, "Script is waiting on a promise that cannot settle.");
                     if (status == 4 && !pending.Values.Any(task => task.IsCompleted))
@@ -392,6 +401,36 @@ public sealed class DjsRuntime : IDisposable
             operation.Tag("codemode.host.response.size", response.Length);
             return response;
         }
+    }
+
+    // vm_outcome returns a fresh handle to the entry promise at an idle point
+    // (ABI 18, opcode 43). Free both the promise and any settled result handle.
+    private static bool TryReadSettledOutcome(DjsAbi abi, int vm, out JsonElement value)
+    {
+        value = default;
+        var promise = abi.Op(DjsOp.Outcome, vm);
+        if (promise <= 0) return false;
+        int state, settled;
+        try
+        {
+            state = abi.Op(DjsOp.PromiseState, vm, promise);
+            if (state < 2) return false;
+            settled = DjsAbi.Word(abi.Out(4), 0);
+        }
+        finally { abi.Op(DjsOp.FreeHandle, vm, promise); }
+        if (settled <= 0) throw new DjsException(DjsErrorKind.Sandbox, "Missing settled script result.");
+        try
+        {
+            if (state == 3)
+            {
+                abi.Op(DjsOp.Display, vm, settled);
+                throw new DjsException(DjsErrorKind.Script, abi.ErrorText());
+            }
+            using var doc = JsonDocument.Parse(abi.ReadHandleString(vm, settled));
+            value = doc.RootElement.Clone();
+            return true;
+        }
+        finally { abi.Op(DjsOp.FreeHandle, vm, settled); }
     }
 
     private static JsonElement ReadResult(DjsAbi abi, int vm, bool threw)

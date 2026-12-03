@@ -25,10 +25,10 @@ public sealed class DiagnosticsTests
             """, (_, _, _) => ValueTask.FromResult(JsonSerializer.SerializeToElement("private-result")),
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Ok, result.Error?.Message);
-        var script = Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.script"));
-        var vm = Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.runtime"));
-        var host = Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.host"));
-        var tool = Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.tool"));
+        var script = Assert.Single(capture.Spans, x => x.OperationName == "codemode.script");
+        var vm = Assert.Single(capture.Spans, x => x.OperationName == "codemode.runtime");
+        var host = Assert.Single(capture.Spans, x => x.OperationName == "codemode.host");
+        var tool = Assert.Single(capture.Spans, x => x.OperationName == "codemode.tool");
         Assert.Equal(script.Id, vm.ParentId);
         Assert.Equal(vm.Id, host.ParentId);
         Assert.Equal(host.Id, tool.ParentId);
@@ -61,9 +61,9 @@ public sealed class DiagnosticsTests
             """, (_, _, _) => throw new InvalidOperationException("private-exception"),
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Ok);
-        Assert.Equal("error", Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.tool")).GetTagItem("codemode.outcome"));
-        Assert.Equal("error", Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.host")).GetTagItem("codemode.outcome"));
-        Assert.Equal("ok", Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.script")).GetTagItem("codemode.outcome"));
+        Assert.Equal("error", Assert.Single(capture.Spans, x => x.OperationName == "codemode.tool").GetTagItem("codemode.outcome"));
+        Assert.Equal("error", Assert.Single(capture.Spans, x => x.OperationName == "codemode.host").GetTagItem("codemode.outcome"));
+        Assert.Equal("ok", Assert.Single(capture.Spans, x => x.OperationName == "codemode.script").GetTagItem("codemode.outcome"));
         Assert.DoesNotContain("private-exception", string.Join(" ", capture.Spans.SelectMany(x => x.TagObjects).Select(x => x.Value)));
     }
 
@@ -93,7 +93,7 @@ public sealed class DiagnosticsTests
             Assert.Equal(0, capture.Active("runtime"));
             Assert.Equal(1, capture.Active("host"));
             Assert.Equal(1, capture.Sum("codemode.runtime.host.outstanding_at_end"));
-            Assert.Equal("cancelled", Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.runtime")).GetTagItem("codemode.outcome"));
+            Assert.Equal("cancelled", Assert.Single(capture.Spans, x => x.OperationName == "codemode.runtime").GetTagItem("codemode.outcome"));
         }
         finally
         {
@@ -111,7 +111,7 @@ public sealed class DiagnosticsTests
         var error = await Assert.ThrowsAsync<DjsException>(() => runtime.ExecuteAsync("while (true) {}",
             options: new() { Fuel = 10_000 }, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal(DjsErrorKind.Fuel, error.Kind);
-        Assert.Equal("fuel", Assert.Single(capture.Spans.Where(x => x.OperationName == "codemode.runtime")).GetTagItem("codemode.outcome"));
+        Assert.Equal("fuel", Assert.Single(capture.Spans, x => x.OperationName == "codemode.runtime").GetTagItem("codemode.outcome"));
         Assert.Equal(0, capture.Active("runtime"));
     }
 

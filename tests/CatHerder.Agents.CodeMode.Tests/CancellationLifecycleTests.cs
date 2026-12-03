@@ -281,8 +281,8 @@ public sealed class CancellationLifecycleTests
             if (Requests > 1) Assert.True(AllowNextTurn);
             if (Requests == 3)
             {
-                var result = Assert.Single(messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
-                    .Where(x => x.CallId == "next-test"));
+                var result = Assert.Single(messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>(),
+                    x => x.CallId == "next-test");
                 Assert.Contains("42", result.Result?.ToString());
                 return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, "Complete."))
                     { FinishReason = ChatFinishReason.Stop });
