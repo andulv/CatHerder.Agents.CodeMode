@@ -15,11 +15,13 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - name: Fetch djs WASM
+        run: bash scripts/fetch-djs.sh
       - name: Fetch pinned Gemini provider
         run: bash scripts/fetch-gemini-provider.sh
       - name: Build provider sample
         run: dotnet build samples/MafProviderBenchmark -c Release
       - name: Check provider catalogue
         run: dotnet run --project samples/MafProviderBenchmark -c Release --no-build -- --list
-      - name: Test free-form transport without credentials
+      - name: Test provider loops and free-form transport without credentials
         run: dotnet run --project samples/MafProviderBenchmark -c Release --no-build -- --self-test
