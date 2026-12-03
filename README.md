@@ -2,7 +2,7 @@
 
 Research and design for a Pi-compatible CodeMode extension for Microsoft Agent Framework (MAF) and Microsoft.Extensions.AI.
 
-**Status:** Research and design only. No implementation exists yet.
+**Status:** Initial .NET project structure and research documents. No CodeMode implementation exists yet.
 
 ## Objective
 
@@ -28,6 +28,20 @@ The primary compatibility target is the model-facing behavior of [Pi Codemode](h
 Do not replace the agent runtime or implement a new JavaScript dialect. Do not give scripts unrestricted access to the host filesystem, network or credentials.
 
 The documents record research and proposals from 3 December 2026. They are not a validated specification. Verify upstream versions, interfaces, licenses and security properties before implementation.
+
+## Development
+
+Use the .NET 10 SDK. From the repository root, run:
+
+```sh
+dotnet restore
+dotnet build --no-restore
+dotnet test --no-build
+```
+
+The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains a single assembly-loading smoke test. NuGet package versions are managed centrally in `Directory.Packages.props`.
+
+The library references Microsoft.Extensions.AI 10.11.1. Keep the initial dependency set small and compatible with the .NET 10 ecosystem. Add MAF-specific and WASM runtime dependencies after the proof of concept determines the integration boundaries. The component names in the architecture document describe possible future separation, not required assemblies.
 
 ## License
 

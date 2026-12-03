@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CatHerder.Agents.CodeMode/CatHerder.Agents.CodeMode.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CatHerder.Agents.CodeMode.Tests/CatHerder.Agents.CodeMode.Tests.csproj" />
+  </Folder>
+</Solution>
