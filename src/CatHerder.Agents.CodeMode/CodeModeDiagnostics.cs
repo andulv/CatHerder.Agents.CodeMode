@@ -18,7 +18,7 @@ public static class CodeModeDiagnostics
     private static readonly Counter<long> Started = Meter.CreateCounter<long>("codemode.operations.started", "{operation}");
     private static readonly Counter<long> Finished = Meter.CreateCounter<long>("codemode.operations.completed", "{operation}");
     private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("codemode.operation.duration", "s");
-    private static readonly ObservableGauge<long> ActiveGauge = Meter.CreateObservableGauge(
+    private static readonly ObservableGauge<long> ActiveGauge = Meter.CreateObservableGauge<long>(
         "codemode.operations.active", ObserveActive, "{operation}");
 
     internal static readonly Histogram<long> SourceBytes = Meter.CreateHistogram<long>("codemode.script.source.size", "By");

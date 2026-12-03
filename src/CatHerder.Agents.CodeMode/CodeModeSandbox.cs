@@ -101,7 +101,8 @@ public sealed class CodeModeSandbox
         using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Script);
         var watch = Stopwatch.StartNew();
         var state = new ExecutionState(_options, store);
-        CodeModeDiagnostics.SourceBytes.Record(Encoding.UTF8.GetByteCount(code));
+        if (CodeModeDiagnostics.SourceBytes.Enabled)
+            CodeModeDiagnostics.SourceBytes.Record(Encoding.UTF8.GetByteCount(code));
         CodeModeDiagnostics.CatalogueSize.Record(_catalog.Entries.Count);
         var calls = new ConcurrentQueue<CallTrace>();
         var outputChars = _options.MaxModelOutputChars;
@@ -276,9 +277,8 @@ public sealed class CodeModeSandbox
         public List<CodeModeOutput> Output { get; } = [];
         public bool Completed { get; private set; }
         public JsonElement? Value { get; private set; }
-        public int OutputSize => _outputChars + (Value is { } value
-            ? value.ValueKind == JsonValueKind.String ? value.GetString()!.Length : value.GetRawText().Length
-            : 0);
+        public int OutputSize => _outputChars + _valueChars;
+        private int _valueChars;
 
         public ExecutionState(CodeModeOptions options, IReadOnlyDictionary<string, JsonElement>? store)
         {
@@ -350,6 +350,7 @@ public sealed class CodeModeSandbox
                         if (count > _options.MaxOutputChars - _outputChars)
                             throw new DjsException(DjsErrorKind.Limit, "Output character limit exceeded.");
                         Value = value;
+                        _valueChars = count;
                     }
                     else if (args[0].ValueKind != JsonValueKind.False) throw new DjsHostException("Invalid script completion.");
                     Completed = true;

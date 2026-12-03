@@ -322,10 +322,12 @@ public sealed class DjsRuntime : IDisposable
     {
         using var operation = CodeModeDiagnostics.Begin(CodeModeDiagnostics.Kind.Host);
         CodeModeDiagnostics.HostRequestChars.Record(request.Length);
+        operation.Tag("codemode.host.request.size", request.Length);
         try
         {
             using var doc = JsonDocument.Parse(request);
             var (name, arguments) = ParseRequest(doc.RootElement);
+            operation.Tag("codemode.host.kind", name is "tool" or "searchTools" or "describeTool" or "describeNamespace" ? name : "other");
             if (host is null) throw new DjsHostException("Host capability unavailable.");
             token.ThrowIfCancellationRequested();
             var result = await host(name, arguments, token).ConfigureAwait(false);
@@ -333,6 +335,7 @@ public sealed class DjsRuntime : IDisposable
             if (response.Length > options.MaxMessageChars)
                 throw new DjsHostException("Host result exceeds the character limit.");
             CodeModeDiagnostics.HostResponseChars.Record(response.Length);
+            operation.Tag("codemode.host.response.size", response.Length);
             operation.Success();
             return response;
         }
@@ -342,6 +345,7 @@ public sealed class DjsRuntime : IDisposable
             // Do not send internal exceptions, paths or credentials to the guest.
             var response = Failure(e);
             CodeModeDiagnostics.HostResponseChars.Record(response.Length);
+            operation.Tag("codemode.host.response.size", response.Length);
             return response;
         }
     }

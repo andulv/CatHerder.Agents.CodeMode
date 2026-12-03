@@ -104,3 +104,7 @@ The script can call `image(dataUrl)`, `image({ image_url: dataUrl })`, or `image
 With image output, CodeModeFunction returns a collection of AIContent items including DataContent. Without images it continues to return a string. Do not enable images for Chat Completions or other transports unless you have verified that the adapter forwards image function results correctly. The Microsoft.Extensions.AI.OpenAI 10.11.1 Responses adapter has explicit support for IEnumerable<AIContent> function results. Test with the actual model before deployment.
 
 No temporary files are written by this feature. File access remains an explicit host capability.
+
+## Diagnostics
+
+See [CodeMode diagnostics](diagnostics.md) for the ActivitySource, Meter, trace hierarchy and resource measurements. The host controls collection and export.
