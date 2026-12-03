@@ -34,6 +34,9 @@ jobs:
       - name: Check console sample CLI
         run: dotnet run --project samples/MafConsole --configuration Release --no-build -- --help
 
+      - name: Check benchmark catalogue
+        run: dotnet run --project samples/MafBenchmark --configuration Release --no-build -- --list
+
       - name: Run tests
         run: dotnet test --configuration Release --no-build --report-xunit-trx --results-directory "${{ github.workspace }}/TestResults"
 

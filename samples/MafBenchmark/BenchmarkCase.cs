@@ -37,7 +37,7 @@ public sealed class CallLedger
 }
 
 public sealed record TurnScore(bool Correct, string? Reason);
-public sealed record CaseScore(bool Correct, int CorrectTurns, int TotalTurns, string[] MissingCalls, int DecoyCalls);
+public sealed record CaseScore(bool Correct, int CorrectTurns, int TotalTurns, string[] MissingCalls, int DecoyCalls, int ProhibitedRepeatCalls);
 
 public static class BenchmarkScoring
 {
@@ -85,8 +85,10 @@ public static class BenchmarkScoring
         var calls = scenario.Ledger.Calls;
         var missing = scenario.RequiredCalls.Except(calls, StringComparer.Ordinal).ToArray();
         var decoys = calls.Count(x => x.StartsWith("decoy:", StringComparison.Ordinal));
+        var repeats = scenario.Name is "session" or "failures"
+            ? calls.GroupBy(x => x).Sum(g => Math.Max(0, g.Count() - 1)) : 0;
         var correct = turns.Count(x => x.Correct);
-        return new(correct == scenario.Turns.Count && turns.Count == scenario.Turns.Count && missing.Length == 0 && decoys == 0,
-            correct, scenario.Turns.Count, missing, decoys);
+        return new(correct == scenario.Turns.Count && turns.Count == scenario.Turns.Count && missing.Length == 0 && decoys == 0 && repeats == 0,
+            correct, scenario.Turns.Count, missing, decoys, repeats);
     }
 }

@@ -33,6 +33,10 @@ Do not replace the agent runtime or implement a new JavaScript dialect. Do not g
 
 The documents record research and proposals from 3 December 2026. They are not a validated specification. Verify upstream versions, interfaces, licenses and security properties before implementation.
 
+## Benchmark console
+
+See [MAF CodeMode benchmarks](samples/MafBenchmark/README.md) for seven deterministic scenarios, live-model comparisons, correctness scoring and JSON reports.
+
 ## Console sample
 
 See [MAF console sample](samples/MafConsole/README.md) for a live-model comparison of ordinary MAF function calls and CodeMode using the same local tools.

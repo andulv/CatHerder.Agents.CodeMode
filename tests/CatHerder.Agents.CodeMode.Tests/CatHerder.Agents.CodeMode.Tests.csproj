@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CatHerder.Agents.CodeMode/CatHerder.Agents.CodeMode.csproj" />
+    <ProjectReference Include="../../samples/MafBenchmark/MafBenchmark.csproj" />
   </ItemGroup>
 </Project>
