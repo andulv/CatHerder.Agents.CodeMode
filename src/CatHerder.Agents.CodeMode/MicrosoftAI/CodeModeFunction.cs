@@ -9,7 +9,9 @@ public enum CodeModeMode { Off, On, Only }
 
 /// <summary>Metadata for an AIFunction already authorized for this agent.</summary>
 public sealed record CodeModeFunctionTool(AIFunction Function, string? Namespace = null,
-    CodeModeExposure Exposure = CodeModeExposure.Direct);
+    CodeModeExposure Exposure = CodeModeExposure.Direct,
+    string? NamespaceDescription = null, string? NamespaceInstructions = null,
+    IReadOnlyList<string>? NamespaceAliases = null, IReadOnlyList<string>? Guidelines = null);
 
 /// <summary>
 /// Dispatch a nested invocation through the host's normal policy pipeline.
@@ -32,6 +34,7 @@ public sealed class CodeModeFunction : AIFunction
     private readonly CodeModeFunctionDispatcher _dispatcher;
     private readonly CodeModeSession? _session;
     private readonly string _description;
+    private readonly bool _enableImages;
 
     public CodeModeFunction(DjsRuntime runtime, IEnumerable<CodeModeFunctionTool> tools,
         CodeModeFunctionDispatcher dispatcher, CodeModeOptions? options = null, CodeModeSession? session = null)
@@ -40,18 +43,20 @@ public sealed class CodeModeFunction : AIFunction
         ArgumentNullException.ThrowIfNull(tools);
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _session = session;
+        _enableImages = options?.EnableImages == true;
         var snapshot = tools.ToArray();
         _functions = snapshot.ToDictionary(t => t.Function.Name, t => t.Function, StringComparer.Ordinal);
         _sandbox = new CodeModeSandbox(runtime, snapshot.Select(t => new CodeModeTool(
             t.Function.Name, t.Function.Description, t.Function.JsonSchema,
-            t.Function.ReturnJsonSchema ?? default, t.Namespace, t.Exposure == CodeModeExposure.Deferred)), options);
+            t.Function.ReturnJsonSchema ?? default, t.Namespace, t.Exposure == CodeModeExposure.Deferred,
+            t.NamespaceDescription, t.NamespaceInstructions, t.NamespaceAliases, t.Guidelines)), options);
         _description = _sandbox.CreateDescription(session is not null);
     }
 
     public override string Name => "codemode";
     public override string Description => _description;
     public override JsonElement JsonSchema => Input;
-    public override JsonElement? ReturnJsonSchema => Output;
+    public override JsonElement? ReturnJsonSchema => _enableImages ? null : Output;
 
     protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments,
         CancellationToken cancellationToken)
@@ -69,7 +74,8 @@ public sealed class CodeModeFunction : AIFunction
         var result = _session is null
             ? await _sandbox.ExecuteAsync(code, Dispatch, cancellationToken: cancellationToken).ConfigureAwait(false)
             : await _session.ExecuteAsync(_sandbox, code, Dispatch, cancellationToken).ConfigureAwait(false);
-        return result.FormatForModel();
+        return _enableImages && result.Output.Any(x => x.Image is not null)
+            ? result.FormatContentForModel() : result.FormatForModel();
 
         async ValueTask<JsonElement> Dispatch(CodeModeTool tool, JsonElement inputs, CancellationToken ct)
         {

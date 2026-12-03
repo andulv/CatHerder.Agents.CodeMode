@@ -5,6 +5,9 @@ namespace CatHerder.Agents.CodeMode;
 public sealed record CodeModeOptions
 {
     public DjsOptions Runtime { get; init; } = new();
+    /// <summary>Opt in only when the selected chat provider supports image tool results.</summary>
+    public bool EnableImages { get; init; }
+    public int MaxImageBytes { get; init; } = 128 * 1024;
     public int InlineBudget { get; init; } = 3000;
     public int MaxOutputChars { get; init; } = 256 * 1024;
     public int MaxOutputItems { get; init; } = 1024;
@@ -16,7 +19,7 @@ public sealed record CodeModeOptions
     {
         ArgumentNullException.ThrowIfNull(Runtime);
         Runtime.Validate();
-        if (InlineBudget < 0 || MaxOutputChars <= 0 || MaxOutputItems <= 0 ||
+        if (MaxImageBytes <= 0 || InlineBudget < 0 || MaxOutputChars <= 0 || MaxOutputItems <= 0 ||
             MaxStoreValueChars <= 0 || MaxStoreTotalChars < MaxStoreValueChars ||
             MaxModelOutputChars < 256)
             throw new ArgumentOutOfRangeException(nameof(CodeModeOptions));

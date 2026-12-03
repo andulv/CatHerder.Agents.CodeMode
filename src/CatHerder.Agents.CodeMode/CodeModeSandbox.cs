@@ -25,7 +25,9 @@ public sealed class CodeModeSandbox
         _catalog = new CodeModeCatalog(tools.Select(t => t with
         {
             InputSchema = CloneSchema(t.InputSchema),
-            OutputSchema = CloneSchema(t.OutputSchema)
+            OutputSchema = CloneSchema(t.OutputSchema),
+            Guidelines = t.Guidelines?.ToArray(),
+            NamespaceAliases = t.NamespaceAliases?.ToArray()
         }));
         _catalogueData = JsonSerializer.SerializeToElement(_catalog.Entries.Select(e =>
             new { name = e.Tool.Name, id = e.Id, description = e.Description }));
@@ -36,41 +38,58 @@ public sealed class CodeModeSandbox
 
     public string CreateDescription(bool persistentStore = false)
     {
-        var description = new StringBuilder("""
-            Run JavaScript that calls other tools. Pass raw JavaScript in the code string, not a Markdown code fence.
-            The script runs as an async function body: top-level await and return work.
-            No Node, file system, network, or timers.
-            - await tools.<name>({ ...args }) resolves to a JSON-compatible value and rejects with an Error on failure.
-            - Use Promise.all or Promise.allSettled to batch independent calls, chain calls, and filter large results.
-            - Only selected script output and return values reach the model.
-            - Optional first line: // @options: {"max_output_tokens": 10000, "timeout_ms": 30000}
-
-            Globals:
-            - text(value), console.log(...), and top-level return add output; exit() ends the script.
-            - ALL_TOOLS, await searchTools(query, { limit?, namespace? }), await describeTool(name),
-              await describeNamespace(name) find unlisted tools.
-            """);
-        description.AppendLine();
-        description.AppendLine(persistentStore
-            ? "- store(key, value) and load(key) keep JSON values across codemode calls in this session."
-            : "- store(key, value) and load(key) keep JSON values during this script; persistence requires a session store.");
-        var remaining = (long)_options.InlineBudget * 4;
-        foreach (var group in _catalog.Entries.Where(e => !e.Tool.Deferred)
-                     .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal))
+        var sections = new List<string>
         {
-            var heading = group.Key.Length == 0 ? "\nNested tools:\n" : $"\nNamespace: {group.Key}\n";
-            var started = false;
-            foreach (var entry in group)
+            """
+            Run JavaScript that calls other tools. Pass raw JavaScript in the code string, not a Markdown code fence, run as an async function body in a djs sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.
+            - `await tools.<name>({ ...args })` resolves to a JSON-compatible value and rejects with an Error on failure. Calls still running when the script ends receive cancellation.
+            - Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 30000}`
+            - Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.
+            """,
+            "Globals:\n- `text(value)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block."
+            + (_options.EnableImages ? "\n- `image(dataUrlOrImageBlock)` adds an inline image. Use base64 data URLs or image blocks; remote URLs are not supported." : "")
+            + (persistentStore ? "\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls." : "\n- `store(key, value)` and `load(key)` keep JSON values during this script.")
+            + "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools."
+        };
+        var groups = _catalog.Entries.Where(e => !e.Tool.Deferred)
+            .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (Name: g.Key, Entries: g.Select(e => (Entry: e,
+                Section: $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
+        if (groups.Length == 0) return string.Join("\n\n", sections);
+        var queues = groups.Select(g => new Queue<(CodeModeCatalog.Entry Entry, string Section)>(
+            g.Entries.OrderBy(e => e.Section.Length))).ToArray();
+        var remaining = _options.InlineBudget;
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var active = true;
+        while (active)
+        {
+            active = false;
+            foreach (var queue in queues)
             {
-                var section = $"\n### `{entry.Id}`\n{entry.Description}\n";
-                var cost = section.Length + (started ? 0 : heading.Length);
-                if (cost > remaining) continue;
-                if (!started) { description.Append(heading); started = true; }
-                description.Append(section);
+                if (!queue.TryPeek(out var item)) continue;
+                var cost = (item.Section.Length + 3) / 4;
+                if (cost > remaining) { queue.Clear(); continue; }
+                queue.Dequeue();
                 remaining -= cost;
+                shown.Add(item.Entry.Id);
+                active = true;
             }
         }
-        return description.ToString();
+        var catalogue = new List<string> { "Nested tools:" };
+        foreach (var group in groups)
+        {
+            var visible = group.Entries.Where(e => shown.Contains(e.Entry.Id)).ToArray();
+            if (group.Name.Length > 0)
+            {
+                var listing = visible.Length == group.Entries.Length ? "" : visible.Length == 0
+                    ? " (tools not listed)" : " (some tools not listed)";
+                var summary = group.Entries[0].Entry.Tool.NamespaceDescription?.Trim();
+                catalogue.Add("## " + group.Name + listing + (string.IsNullOrEmpty(summary) ? "" : "\n" + summary));
+            }
+            catalogue.AddRange(visible.Select(e => e.Section));
+        }
+        sections.Add(string.Join("\n\n", catalogue));
+        return string.Join("\n\n", sections);
     }
 
     public async Task<CodeModeResult> ExecuteAsync(string code, CodeModeToolDispatcher dispatcher,
@@ -87,7 +106,7 @@ public sealed class CodeModeSandbox
             outputChars = source.ModelOutputChars;
             if (Encoding.UTF8.GetByteCount(source.Code) > source.Runtime.MaxSourceBytes)
                 throw new DjsException(DjsErrorKind.Limit, "Script exceeds the source limit.");
-            var data = JsonSerializer.Serialize(new { catalogue = _catalogueData, code = source.Code });
+            var data = JsonSerializer.Serialize(new { catalogue = _catalogueData, code = source.Code, images = _options.EnableImages });
             await _runtime.ExecuteCoreAsync(Prelude, Dispatch, state.Control,
                 source.Runtime, cancellationToken, data).ConfigureAwait(false);
             if (!state.Completed)
@@ -160,6 +179,7 @@ public sealed class CodeModeSandbox
             const describeNamespace = async (name) => (await callHost("describeNamespace", name)) ?? undefined;
             const __format = (value) => typeof value === "string" ? value : (JSON.stringify(value) ?? "undefined");
             const text = (value) => { signalHost("text", __format(value)); };
+            const image = (value) => { signalHost("image", value); };
             const __log = (...args) => { signalHost("console", args.map(__format).join(" ")); };
             const console = Object.freeze({ log: __log, info: __log, warn: __log, error: __log, debug: __log });
             const store = (key, value) => { signalHost("store", [key, value !== undefined, value]); };
@@ -167,10 +187,13 @@ public sealed class CodeModeSandbox
             const exit = () => { signalHost("exit", null); };
             // The user script has no lexical access to the bridge or host data.
             const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-            const __script = new __AsyncFunction("tools", "ALL_TOOLS", "searchTools", "describeTool",
-                "describeNamespace", "text", "console", "store", "load", "exit", __input.code);
-            const __scriptValue = await __script(tools, ALL_TOOLS, searchTools, describeTool,
-                describeNamespace, text, console, store, load, exit);
+            const __params = ["tools", "ALL_TOOLS", "searchTools", "describeTool", "describeNamespace",
+                "text", "console", "store", "load", "exit"];
+            const __values = [tools, ALL_TOOLS, searchTools, describeTool, describeNamespace,
+                text, console, store, load, exit];
+            if (__input.images) { __params.push("image"); __values.push(image); }
+            const __script = new __AsyncFunction(...__params, __input.code);
+            const __scriptValue = await __script(...__values);
             signalHost("complete", [__scriptValue !== undefined, __scriptValue]);
             """;
 
@@ -221,6 +244,11 @@ public sealed class CodeModeSandbox
                 case "console":
                     var message = RequireString(args);
                     AddOutput(message, name == "console");
+                    break;
+                case "image":
+                    if (!_options.EnableImages) throw new DjsHostException("Image output is not enabled.");
+                    var image = CodeModeImage.Parse(args, _options.MaxImageBytes);
+                    AddItem(new("", Image: image), image.Data.Length);
                     break;
                 case "store":
                     RequireArray(args, 3);
@@ -274,10 +302,15 @@ public sealed class CodeModeSandbox
 
         private void AddOutput(string value, bool console)
         {
-            if (Output.Count >= _options.MaxOutputItems || value.Length > _options.MaxOutputChars - _outputChars)
+            AddItem(new(value, console), value.Length);
+        }
+
+        private void AddItem(CodeModeOutput item, int size)
+        {
+            if (Output.Count >= _options.MaxOutputItems || size > _options.MaxOutputChars - _outputChars)
                 throw new DjsException(DjsErrorKind.Limit, "Script output limit exceeded.");
-            _outputChars += value.Length;
-            Output.Add(new(value, console));
+            _outputChars += size;
+            Output.Add(item);
         }
 
         private static string StoreKey(JsonElement arg)
