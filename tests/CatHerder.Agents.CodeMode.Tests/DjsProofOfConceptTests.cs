@@ -54,7 +54,7 @@ public sealed class DjsProofOfConceptTests
     {
         using var vm = new DjsProbe();
         vm.BindAsync("lookup", 1);
-        vm.Start("const values = await Promise.all([lookup(20), lookup(22)]); return values[0] + values[1];");
+        vm.Start("const values = await Promise.all([lookup(20), lookup(22)]); return values[0] * 10 + values[1];");
 
         Assert.Equal(4, vm.Run());
         var ids = vm.NewCalls();
@@ -71,7 +71,7 @@ public sealed class DjsProofOfConceptTests
         vm.ResolveInteger(ids[0], first.Argument);
 
         Assert.Equal(0, vm.Run());
-        Assert.Equal("42", vm.Result());
+        Assert.Equal("222", vm.Result());
     }
 
     [Fact]
