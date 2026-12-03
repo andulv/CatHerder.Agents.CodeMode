@@ -14,7 +14,7 @@ public sealed class CodeModeSandbox
     private readonly DjsRuntime _runtime;
     private readonly CodeModeCatalog _catalog;
     private readonly CodeModeOptions _options;
-    private readonly string _catalogueJson;
+    private readonly JsonElement _catalogueData;
 
     public CodeModeSandbox(DjsRuntime runtime, IEnumerable<CodeModeTool> tools, CodeModeOptions? options = null)
     {
@@ -27,7 +27,7 @@ public sealed class CodeModeSandbox
             InputSchema = CloneSchema(t.InputSchema),
             OutputSchema = CloneSchema(t.OutputSchema)
         }));
-        _catalogueJson = JsonSerializer.Serialize(_catalog.Entries.Select(e =>
+        _catalogueData = JsonSerializer.SerializeToElement(_catalog.Entries.Select(e =>
             new { name = e.Tool.Name, id = e.Id, description = e.Description }));
     }
 
@@ -85,8 +85,11 @@ public sealed class CodeModeSandbox
         {
             var source = CodeModeSource.Parse(code, _options);
             outputChars = source.ModelOutputChars;
-            await _runtime.ExecuteCoreAsync(BuildScript(source.Code), Dispatch, state.Control,
-                source.Runtime, cancellationToken, _catalogueJson).ConfigureAwait(false);
+            if (Encoding.UTF8.GetByteCount(source.Code) > source.Runtime.MaxSourceBytes)
+                throw new DjsException(DjsErrorKind.Limit, "Script exceeds the source limit.");
+            var data = JsonSerializer.Serialize(new { catalogue = _catalogueData, code = source.Code });
+            await _runtime.ExecuteCoreAsync(Prelude, Dispatch, state.Control,
+                source.Runtime, cancellationToken, data).ConfigureAwait(false);
             if (!state.Completed)
                 throw new DjsException(DjsErrorKind.Script, "Script terminated without a valid completion.");
             return new(true, state.Value, state.Output.ToArray(), state.Writes(), null, watch.Elapsed, outputChars);
@@ -141,10 +144,9 @@ public sealed class CodeModeSandbox
         }
     }
 
-    private static string BuildScript(string code)
-    {
-        return """
-            const __catalogue = JSON.parse(__data);
+    private const string Prelude = """
+            const __input = JSON.parse(__data);
+            const __catalogue = __input.catalogue;
             const tools = Object.create(null);
             for (const entry of __catalogue) {
                 const invoke = (args) => callHost("tool", [entry.name, args]);
@@ -163,12 +165,14 @@ public sealed class CodeModeSandbox
             const store = (key, value) => { signalHost("store", [key, value !== undefined, value]); };
             const load = (key) => { const r = signalHost("load", key); return r.found ? r.value : undefined; };
             const exit = () => { signalHost("exit", null); };
-            const __scriptValue = await (async () => {
-            """ + "\n" + code + "\n" + """
-            })();
+            // The user script has no lexical access to the bridge or host data.
+            const __AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+            const __script = new __AsyncFunction("tools", "ALL_TOOLS", "searchTools", "describeTool",
+                "describeNamespace", "text", "console", "store", "load", "exit", __input.code);
+            const __scriptValue = await __script(tools, ALL_TOOLS, searchTools, describeTool,
+                describeNamespace, text, console, store, load, exit);
             signalHost("complete", [__scriptValue !== undefined, __scriptValue]);
             """;
-    }
 
     private static CodeModeStoreWrites EmptyWrites() => new(new Dictionary<string, JsonElement>(), Array.Empty<string>());
 

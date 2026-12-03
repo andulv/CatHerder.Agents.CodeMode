@@ -105,21 +105,21 @@ public sealed class CodeModeSandboxTests
     }
 
     [Fact]
-    public async Task UnauthorizedToolCannotReachDispatcher()
+    public async Task UnauthorizedToolAndInternalBridgeAreNotVisible()
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
         var sandbox = new CodeModeSandbox(runtime, [ReadTool]);
         var called = false;
         var result = await sandbox.ExecuteAsync("""
-            try { await callHost("tool", ["secret", {}]); }
-            catch (e) { return [typeof tools.secret, typeof await describeTool("secret"), e.message]; }
+            return [typeof tools.secret, typeof await describeTool("secret"), typeof callHost,
+                typeof signalHost, typeof __bridge, typeof __signal, typeof __data, typeof __input];
             """, (_, _, _) => { called = true; return ValueTask.FromResult(default(JsonElement)); },
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(result.Ok, result.Error?.Message);
         Assert.False(called);
         Assert.Equal("undefined", result.Value!.Value[0].GetString());
         Assert.Equal("undefined", result.Value.Value[1].GetString());
-        Assert.Contains("Unknown or unavailable", result.Value.Value[2].GetString());
+        Assert.All(result.Value.Value.EnumerateArray(), x => Assert.Equal("undefined", x.GetString()));
     }
 
     [Fact]

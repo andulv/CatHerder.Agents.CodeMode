@@ -2,7 +2,7 @@
 
 Research and design for a Pi-compatible CodeMode extension for Microsoft Agent Framework (MAF) and Microsoft.Extensions.AI.
 
-**Status:** Initial .NET project structure and research documents. No CodeMode implementation exists yet.
+**Status:** Initial working native djs/Wasmtime implementation and Microsoft.Extensions.AI integration. Development and integration experiments only.
 
 ## Objective
 
@@ -11,6 +11,8 @@ Let a model generate a small JavaScript or TypeScript program to discover, call 
 The primary compatibility target is the model-facing behavior of [Pi Codemode](https://github.com/earendil-works/pi/tree/main/packages/codemode). Use [djs](https://github.com/earendil-works/djs) as the preferred execution engine, subject to a proof of concept. Retain MAF as the agent runtime and the host as the authority for tool invocation.
 
 ## Documents
+
+- [Usage and integration](docs/usage.md): Build, register CodeMode with MAF, configure tools and session state.
 
 - [Research and alternatives](docs/research.md): MAF CodeAct, Pi Codemode, djs and alternative runtimes.
 - [Model-facing compatibility](docs/compatibility.md): Proposed API, prompt and transport compatibility.
@@ -40,13 +42,13 @@ dotnet build --no-restore
 dotnet test --no-build
 ```
 
-The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains an assembly-loading smoke test and a djs/Wasmtime proof of concept. NuGet package versions are managed centrally in `Directory.Packages.props`.
+The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains runtime, scripting API, authorization-boundary and Microsoft.Extensions.AI/MAF integration tests, in addition to the initial proof of concept. NuGet package versions are managed centrally in `Directory.Packages.props`.
 
-The library references Microsoft.Extensions.AI 10.11.1 and Wasmtime 48.0.2. MAF-specific dependencies will be added when the integration boundaries are established. The component names in the architecture document describe possible future separation, not required assemblies.
+The library references Microsoft.Extensions.AI 10.11.1 and Wasmtime 48.0.2. MAF is a test-only dependency. The production library uses the AIFunction contract. The component names in the architecture document describe possible future separation, not required assemblies.
 
 ## djs proof of concept
 
-See [djs/Wasmtime proof of concept](docs/djs-proof-of-concept.md) for the pinned runtime artifact, tests, and decision gate. No production CodeMode implementation is included.
+See [djs/Wasmtime proof of concept](docs/djs-proof-of-concept.md) for the pinned runtime artifact, tests, and decision gate. See the usage document for the initial implementation and limitations.
 
 ## License
 

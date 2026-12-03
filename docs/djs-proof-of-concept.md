@@ -1,6 +1,6 @@
 # djs / Wasmtime proof of concept
 
-Status: tests prepared, not yet executed. This is a viability experiment, not a production sandbox.
+Status: all initial viability tests passed in GitHub Actions on 3 December 2026. This is not a production sandbox security evaluation. See the usage document for the subsequent library implementation.
 
 ## Dependencies
 
@@ -36,7 +36,7 @@ The probe is in the test project. It supports only integer arguments and integer
 
 ## ABI reference
 
-The probe follows ABI 18 of upstream source commit 21eda41a0258f8a9501971e0ecf0936f5e5fecdc. The selected npm release is 0.3.1; the published binary has not been inspected in this environment. ABI and behavior tests must confirm it matches the reference before proceeding. If it differs, build the pinned upstream source using scripts/build-wasm.sh and set DJS_WASM to the resulting target/wasm32-unknown-unknown/wasm/djs_wasm.wasm.
+The probe follows ABI 18 of upstream source commit 21eda41a0258f8a9501971e0ecf0936f5e5fecdc. The selected npm release is 0.3.1; the ABI and behavior tests passed with the published binary. If it differs, build the pinned upstream source using scripts/build-wasm.sh and set DJS_WASM to the resulting target/wasm32-unknown-unknown/wasm/djs_wasm.wasm.
 
 - [Host guide](https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/host.md)
 - [Operation numbers and imports](https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/js/src/abi.ts)
