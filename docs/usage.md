@@ -11,6 +11,10 @@ Install the .NET 10 SDK. Run these commands from the repository root:
 
 The script obtains the pinned djs 0.3.1 WASM binary from its npm distribution. It does not execute npm code or require Node.js or Rust. The application must supply the path to the trusted WASM artifact. The library checks ABI 18 and the pinned heap layout at runtime.
 
+## Console sample
+
+See the [MAF console sample](../samples/MafConsole/README.md) for a runnable live-model comparison of direct calls and CodeMode.
+
 ## Register an AIFunction with MAF
 
 The library depends on Microsoft.Extensions.AI, not on MAF. The integration test uses Microsoft.Agents.AI 1.28.0. An ordinary AIFunction is sufficient for initial MAF integration.

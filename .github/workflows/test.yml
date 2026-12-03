@@ -31,6 +31,9 @@ jobs:
       - name: Build
         run: dotnet build --configuration Release --no-restore
 
+      - name: Check console sample CLI
+        run: dotnet run --project samples/MafConsole --configuration Release --no-build -- --help
+
       - name: Run tests
         run: dotnet test --configuration Release --no-build --report-xunit-trx --results-directory "${{ github.workspace }}/TestResults"
 

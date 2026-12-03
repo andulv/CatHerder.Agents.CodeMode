@@ -31,6 +31,10 @@ Do not replace the agent runtime or implement a new JavaScript dialect. Do not g
 
 The documents record research and proposals from 3 December 2026. They are not a validated specification. Verify upstream versions, interfaces, licenses and security properties before implementation.
 
+## Console sample
+
+See [MAF console sample](samples/MafConsole/README.md) for a live-model comparison of ordinary MAF function calls and CodeMode using the same local tools.
+
 ## Development
 
 Use the .NET 10 SDK. From the repository root, run:
@@ -42,9 +46,9 @@ dotnet build --no-restore
 dotnet test --no-build
 ```
 
-The solution contains one library under `src/` and one xUnit test project under `tests/`. The test project contains runtime, scripting API, authorization-boundary and Microsoft.Extensions.AI/MAF integration tests, in addition to the initial proof of concept. NuGet package versions are managed centrally in `Directory.Packages.props`.
+The solution contains one library under `src/` and one xUnit test project under `tests/`, and a console application under `samples/`. The test project contains runtime, scripting API, authorization-boundary and Microsoft.Extensions.AI/MAF integration tests, in addition to the initial proof of concept. NuGet package versions are managed centrally in `Directory.Packages.props`.
 
-The library references Microsoft.Extensions.AI 10.11.1 and Wasmtime 48.0.2. MAF is a test-only dependency. The production library uses the AIFunction contract. The component names in the architecture document describe possible future separation, not required assemblies.
+The library references Microsoft.Extensions.AI 10.11.1 and Wasmtime 48.0.2. MAF is a test and sample dependency. The production library uses the AIFunction contract. The component names in the architecture document describe possible future separation, not required assemblies.
 
 ## djs proof of concept
 
