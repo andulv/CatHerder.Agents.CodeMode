@@ -9,13 +9,13 @@ namespace MafBenchmark;
 // These fixtures are entirely synthetic and use no network or external services.
 public static class Scenarios
 {
-    public static readonly string[] Names = ["orders", "discovery", "large-results", "dependencies", "parallel", "failures", "session"];
+    public static readonly string[] Names = ["orders", "discovery", "large-results", "dependencies", "parallel", "failures", "session", "small", "search-fetch"];
 
     public static BenchmarkCase Create(string name) => name switch
     {
         "orders" => Orders(), "discovery" => Discovery(), "large-results" => LargeResults(),
         "dependencies" => Dependencies(), "parallel" => Parallel(), "failures" => Failures(),
-        "session" => Session(), _ => throw new ArgumentException("Unknown scenario: " + name)
+        "session" => Session(), "small" => Small(), "search-fetch" => SearchFetch(), _ => throw new ArgumentException("Unknown scenario: " + name)
     };
 
     private static CodeModeFunctionTool Tool(Delegate fn, string name, string description, string ns,
@@ -23,6 +23,64 @@ public static class Scenarios
         new(AIFunctionFactory.Create(fn, name, description), ns,
             deferred ? CodeModeExposure.Deferred : CodeModeExposure.Direct,
             NamespaceDescription: namespaceDescription);
+
+    private static BenchmarkCase Small()
+    {
+        var ledger = new CallLedger();
+        int Stock(string sku)
+        {
+            ledger.Mark(sku == "SKU-27" ? "stock:SKU-27" : "decoy:stock");
+            return sku == "SKU-27" ? 17 : 0;
+        }
+        int Price(string sku) { ledger.Mark("decoy:price"); return 900; }
+        return new("small", "Two tools, one necessary lookup",
+            [Tool((Func<string,int>)Stock, "stock", "Find available stock for a SKU.", "inventory"),
+             Tool((Func<string,int>)Price, "price", "Find the price of a SKU.", "inventory")],
+            [new("""
+                Find the available stock for SKU-27. Return JSON {"available":0}. Use only the necessary tool.
+                """, """{"available":17}""", """
+                return {available:await tools.stock({sku:"SKU-27"})};
+                """)], ["stock:SKU-27"], ledger);
+    }
+
+    private static BenchmarkCase SearchFetch()
+    {
+        var ledger = new CallLedger();
+        int searched = 0;
+        object[] Search(string query)
+        {
+            ledger.Mark("search:" + query);
+            Interlocked.Exchange(ref searched, 1);
+            return [
+                new { id = "DOC-A7", title = "Orion release guide", status = "draft", revision = 8, excerpt = "Proposed release settings, not approved." },
+                new { id = "DOC-B4", title = "Orion release guide", status = "approved", revision = 6, excerpt = "Superseded approved release." },
+                new { id = "DOC-K9", title = "Orion release guide", status = "approved", revision = 7, excerpt = "Current approved release settings." },
+                new { id = "DOC-Q2", title = "Orion operations guide", status = "approved", revision = 10, excerpt = "Operations, not release." }
+            ];
+        }
+        object Fetch(string id)
+        {
+            if (Volatile.Read(ref searched) == 0 || id != "DOC-K9")
+            {
+                ledger.Mark("decoy:fetch:" + id);
+                throw new ArgumentException("Select the correct document from search results first.");
+            }
+            ledger.Mark("fetch:" + id);
+            return new { id, owner = "release-team", version = "7.3.1", retentionDays = 45 };
+        }
+        return new("search-fetch", "Search, select a matching record, then fetch its details",
+            [Tool((Func<string,object[]>)Search, "search_docs", "Search documents by query; return IDs, titles, approval status, revision and excerpts.", "docs"),
+             Tool((Func<string,object>)Fetch, "fetch_doc", "Fetch the complete document by its ID.", "docs") with { Exposure = CodeModeExposure.CodeMode },
+             Tool((Func<string,string>)(id => { ledger.Mark("decoy:archive"); return "archive"; }), "read_archive", "Read an archived record.", "archive", true)],
+            [new("""
+                Search using the exact query Orion release guide. From the results, choose the highest revision of the approved document titled Orion release guide.
+                Fetch only that document, then return JSON {"id":"...","owner":"...","version":"...","retentionDays":0}.
+                """, """{"id":"DOC-K9","owner":"release-team","version":"7.3.1","retentionDays":45}""", """
+                const matches=await tools.search_docs({query:"Orion release guide"});
+                const hit=matches.filter(x=>x.title==="Orion release guide" && x.status==="approved").sort((a,b)=>b.revision-a.revision)[0];
+                return await tools.fetch_doc({id:hit.id});
+                """)], ["search:Orion release guide","fetch:DOC-K9"], ledger);
+    }
 
     private static BenchmarkCase Orders()
     {

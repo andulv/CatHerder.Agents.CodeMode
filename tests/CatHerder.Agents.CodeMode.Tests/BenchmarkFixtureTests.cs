@@ -15,6 +15,8 @@ public sealed class BenchmarkFixtureTests
     [InlineData("parallel")]
     [InlineData("failures")]
     [InlineData("session")]
+    [InlineData("small")]
+    [InlineData("search-fetch")]
     public async Task ReferenceScriptPassesOracle(string name)
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
@@ -109,6 +111,13 @@ public sealed class BenchmarkFixtureTests
         Assert.True(score.StrictAnswerCorrect);
         Assert.False(score.OperationalCorrect);
         Assert.False(score.Correct);
+    }
+
+    [Fact]
+    public void CompareUsesConcurrentBaselineAndRotatesAllModes()
+    {
+        Assert.Equal(new[] { "OffConcurrent", "On", "Only", "Off" }, BenchmarkModes.ForRun("compare", 1));
+        Assert.Equal(new[] { "On", "Only", "Off", "OffConcurrent" }, BenchmarkModes.ForRun("compare", 2));
     }
 
     private sealed class ParallelBenchmarkChatClient : IChatClient

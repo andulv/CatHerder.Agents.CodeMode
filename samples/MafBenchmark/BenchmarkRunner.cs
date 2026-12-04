@@ -16,7 +16,16 @@ public sealed record BenchmarkRequestTrace(int Request, IReadOnlyList<BenchmarkF
 public sealed record BenchmarkResult(string Scenario, string Mode, int Repetition, int CatalogueSize,
     CaseScore Score, int ModelRequests, long? InputTokens, long? OutputTokens, long ModelVisibleToolResultChars,
     int LocalToolCalls, int PeakConcurrency, double Seconds, string[] Calls,
-    IReadOnlyList<BenchmarkAnswer> Answers, string? Error, IReadOnlyList<BenchmarkRequestTrace> Trace);
+    IReadOnlyList<BenchmarkAnswer> Answers, string? Error, IReadOnlyList<BenchmarkRequestTrace> Trace)
+{
+    public int CodeModeDescriptionChars { get; init; }
+    public int CodeModeDescriptionEstimatedTokens { get; init; }
+    public long ToolDeclarationChars { get; init; }
+    public long ToolDeclarationEstimatedTokens { get; init; }
+    public int DirectModelCalls { get; init; }
+    public int ScriptModelCalls { get; init; }
+    public string[] UnavailableDirectCallAttempts { get; init; } = [];
+}
 
 public static class BenchmarkRunner
 {
@@ -31,13 +40,18 @@ public static class BenchmarkRunner
     {
         var scenario = Scenarios.Create(scenarioName);
         var direct = mode is "Off" or "OffConcurrent";
-        var concurrent = mode == "OffConcurrent";
+        var concurrent = mode is "OffConcurrent" or "On";
         // Both direct baselines expose the exact same complete catalogue, including deferred tools.
         // No dynamic discovery middleware is used in the baseline.
         var tools = direct
             ? scenario.Tools.Select(t => (AITool)t.Function).ToList()
             : CodeModeFunction.CreateLoadout(runtime!, scenario.Tools, CodeModeFunction.InvokeDirectAsync,
                 Enum.Parse<CodeModeMode>(mode, true), Options, new CodeModeSession()).ToList();
+        var scriptChars = tools.OfType<CodeModeFunction>().Sum(t => t.Description.Length);
+        // Adapter-independent estimate of declarations, not the provider's wire encoding.
+        var declarationChars = tools.OfType<AIFunction>().Sum(t => (long)t.Name.Length + t.Description.Length +
+            (t.JsonSchema.ValueKind == JsonValueKind.Undefined ? 0 : t.JsonSchema.GetRawText().Length));
+        var visibleNames = tools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         using var tracing = new BenchmarkChatClient(client, verbose, maxRequests);
         var agent = new ChatClientAgent(tracing, new ChatClientAgentOptions
         {
@@ -77,11 +91,24 @@ public static class BenchmarkRunner
         }
         watch.Stop();
         var calls = scenario.Ledger.Calls;
+        var modelCalls = tracing.Trace.SelectMany(t => t.Calls).ToArray();
+        var unavailable = modelCalls.Where(c => !visibleNames.Contains(c.Name)).Select(c => c.Name).ToArray();
+        var score = BenchmarkScoring.Score(scenario, answers.Select(a => a.Score).ToArray());
+        if (unavailable.Length != 0) score = score with { Correct = false, OperationalCorrect = false };
         return new(scenarioName, mode.ToString(), repetition, scenario.Tools.Count,
-            BenchmarkScoring.Score(scenario, answers.Select(a => a.Score).ToArray()),
+            score,
             tracing.Requests, tracing.InputTokens, tracing.OutputTokens, tracing.ResultChars,
             calls.Length, scenario.Ledger.PeakConcurrency, watch.Elapsed.TotalSeconds, calls, answers, error,
-            tracing.Trace);
+            tracing.Trace)
+        {
+            CodeModeDescriptionChars = scriptChars,
+            CodeModeDescriptionEstimatedTokens = (scriptChars + 3) / 4,
+            ToolDeclarationChars = declarationChars,
+            ToolDeclarationEstimatedTokens = (declarationChars + 3) / 4,
+            DirectModelCalls = modelCalls.Count(c => c.Name != "codemode" && visibleNames.Contains(c.Name)),
+            ScriptModelCalls = modelCalls.Count(c => c.Name == "codemode"),
+            UnavailableDirectCallAttempts = unavailable
+        };
     }
 
     // Execute a known-correct script through the actual AIFunction adapter, without a model.

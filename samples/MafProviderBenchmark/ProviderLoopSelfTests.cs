@@ -32,7 +32,7 @@ internal static class ProviderLoopSelfTests
             {
                 BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/")
             };
-            var result = await BenchmarkRunner.RunAsync("dependencies", CodeModeMode.Only, 1,
+            var result = await BenchmarkRunner.RunAsync("dependencies", "Only", 1,
                 runtime, Create(provider, http), false, 4, ct);
             if (endpoint.Failure is not null)
                 throw new InvalidOperationException(provider + " mock endpoint failed.", endpoint.Failure);

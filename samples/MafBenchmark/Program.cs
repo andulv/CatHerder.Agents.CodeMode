@@ -51,7 +51,7 @@ var scenarioName = args.FirstOrDefault() ?? "all";
 var modeName = args.Length > 1 ? args[1] : "compare";
 if (scenarioName != "all" && !Scenarios.Names.Contains(scenarioName))
     throw new ArgumentException("Unknown scenario. Use --list.");
-if (modeName is not ("compare" or "off" or "off-concurrent" or "only" or "on"))
+if (!BenchmarkModes.IsValid(modeName))
     throw new ArgumentException("Mode must be compare, off, off-concurrent, only or on.");
 var repetitions = 1;
 var maxRequests = 20;
@@ -90,7 +90,7 @@ var transport = standard ? "responses" : "chat-completions";
 #pragma warning disable OPENAI001 // Responses adapter is experimental in the pinned packages.
 IChatClient NewClient() => standard ? client.GetResponsesClient().AsIChatClient(model) : client.GetChatClient(model).AsIChatClient();
 #pragma warning restore OPENAI001
-using var runtime = modeName is "off" or "off-concurrent" ? null : new DjsRuntime(FindWasm());
+using var runtime = BenchmarkModes.NeedsRuntime(modeName) ? new DjsRuntime(FindWasm()) : null;
 var scenarios = scenarioName == "all" ? Scenarios.Names : [scenarioName];
 var results = new List<BenchmarkResult>();
 var started = DateTimeOffset.UtcNow;
@@ -103,15 +103,7 @@ try
     foreach (var name in scenarios)
     {
         // Alternate order to reduce systematic warm-up/cache bias.
-        var modes = modeName == "compare"
-            ? ((r % 3) switch
-            {
-                1 => new[] { "Off", "OffConcurrent", "Only" },
-                2 => ["OffConcurrent", "Only", "Off"],
-                _ => ["Only", "Off", "OffConcurrent"]
-            })
-            : [BenchmarkMode(modeName)];
-        foreach (var mode in modes)
+        foreach (var mode in BenchmarkModes.ForRun(modeName, r))
         {
             cancellation.Token.ThrowIfCancellationRequested();
             Console.WriteLine($"Running {name} / {mode} / {r}...");
@@ -119,7 +111,7 @@ try
             results.Add(result);
             Console.WriteLine($"{(result.Score.Correct && result.Error is null ? "PASS" : "FAIL")}  {result.Seconds:F2}s  " +
                 $"requests={result.ModelRequests}  calls={result.LocalToolCalls}  peak={result.PeakConcurrency}  " +
-                $"tokens={result.InputTokens?.ToString() ?? "?"}/{result.OutputTokens?.ToString() ?? "?"}  resultChars={result.ModelVisibleToolResultChars}");
+                $"tokens={result.InputTokens?.ToString() ?? "?"}/{result.OutputTokens?.ToString() ?? "?"}  resultChars={result.ModelVisibleToolResultChars} descriptionChars={result.CodeModeDescriptionChars} direct={result.DirectModelCalls} scripts={result.ScriptModelCalls} invalidDirect={result.UnavailableDirectCallAttempts.Length}");
             if (!result.Score.Correct || result.Error is not null)
                 Console.WriteLine(JsonSerializer.Serialize(new { result.Score, result.Error, result.Answers }));
             Save();
@@ -138,15 +130,9 @@ foreach (var group in results.GroupBy(x => x.Mode))
 {
     var passed = group.Count(x => x.Score.Correct && x.Error is null);
     Console.WriteLine($"{group.Key}: {passed}/{group.Count()} correct; " +
-        $"total requests={group.Sum(x=>x.ModelRequests)}; median seconds={Median(group.Select(x=>x.Seconds)):F2}");
+        $"total requests={group.Sum(x=>x.ModelRequests)}; median successful seconds={Median(group.Where(x=>x.Score.Correct && x.Error is null).Select(x=>x.Seconds)):F2}");
 }
 return results.All(x => x.Score.Correct && x.Error is null) ? 0 : 1;
-
-static string BenchmarkMode(string name) => name switch
-{
-    "off" => "Off", "off-concurrent" => "OffConcurrent",
-    "only" => "Only", "on" => "On", _ => throw new ArgumentOutOfRangeException(nameof(name))
-};
 
 void Save()
 {
@@ -154,7 +140,7 @@ void Save()
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new
     {
-        schemaVersion = 2, model, transport, started, repetitions, maxRequests, results
+        schemaVersion = 3, model, transport, started, repetitions, maxRequests, results
     }, new JsonSerializerOptions { WriteIndented = true }));
     File.Move(path + ".tmp", path, overwrite: true);
 }

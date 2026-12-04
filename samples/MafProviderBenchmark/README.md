@@ -1,6 +1,6 @@
 # Native provider benchmarks
 
-Use the same seven scenarios, tool fixtures, scoring, MAF agent loop and CodeMode runtime as the main [MafBenchmark](../MafBenchmark/README.md). This optional console project adds native provider transports without changing the production library or the existing benchmark. No provider-specific NuGet dependencies are added to the library.
+Use the same nine scenarios, tool fixtures, scoring, MAF agent loop and CodeMode runtime as the main [MafBenchmark](../MafBenchmark/README.md). This optional console project adds native provider transports without changing the production library or the existing benchmark. No provider-specific NuGet dependencies are added to the library.
 
 | Provider argument | Transport | Adapter |
 |---|---|---|
@@ -45,7 +45,7 @@ dotnet run --project samples/MafProviderBenchmark -c Release -- \
 
 Anthropic uses ANTHROPIC_API_KEY; Gemini uses GOOGLE_API_KEY (or GEMINI_API_KEY); OpenAI uses OPENAI_API_KEY. Use the Google AI Studio API-key endpoint, not Vertex/enterprise credentials. OPENAI_BASE_URL is supported for the ordinary OpenAI modes; free-form requires the standard HTTPS OpenAI endpoint. Ensure provider-specific environment overrides are unset when comparing native APIs.
 
-Start with one repetition of orders, discovery, dependencies and session to check tool argument mapping, dynamic discovery and multi-turn state. Then run all seven scenarios, or repeat selected cases. The runner supports compare/off/only/on, --repeat, --verbose, --max-requests and --out after provider, model, scenario and mode. Reports use the existing benchmark result format and add the provider transport/version metadata. Results are written under artifacts/benchmarks. No credentials or raw HTTP headers are recorded.
+Start with one repetition of orders, discovery, dependencies and session to check tool argument mapping, dynamic discovery and multi-turn state. Then run all nine scenarios, or repeat selected cases. The runner supports compare/off/off-concurrent/only/on, --repeat, --verbose, --max-requests and --out after provider, model, scenario and mode. Reports use the existing benchmark result format and add the provider transport/version metadata. Results are written under artifacts/benchmarks. No credentials or raw HTTP headers are recorded.
 
 ## Free-form implementation
 
@@ -59,3 +59,5 @@ dotnet run --project samples/MafProviderBenchmark -c Release -- --self-test
 ```
 
 CI builds the provider project and exercises the free-form wire transformation using an in-memory HTTP endpoint. It also exercises the Anthropic, Gemini generateContent, Gemini Interactions and OpenAI Responses adapters through MAF and CodeMode, with scripted HTTP responses and the dependency scenario. No inference is performed. Live benchmarks require real credentials and must be run locally. A successful build or mock test does not establish model support. The model request metric counts IChatClient calls, not necessarily underlying HTTP requests; SDK retries and server continuations can differ. Keep separate transport/model columns in the reports.
+
+Use OffConcurrent as the primary baseline. Compare rotates OffConcurrent, On, Only and Off. Schema v3 reports description sizes and direct/script calls. Use a current Haiku model ID from your Anthropic account, for example `anthropic "$HAIKU_MODEL" search-fetch compare --repeat 3`. The mixed-exposure scenario tests script-only direct-call attempts. The baseline exposes all tools, while On uses mixed exposure and Only hides direct declarations. These modes have equivalent underlying capabilities, not identical visible tool lists.
