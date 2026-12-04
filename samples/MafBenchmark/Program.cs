@@ -9,7 +9,7 @@ using OpenAI;
 if (args.Length > 0 && args[0] is "--help" or "-h")
 {
     Console.WriteLine("""
-        Usage: dotnet run --project samples/MafBenchmark -- [all|SCENARIO] [compare|off|off-concurrent|only|on] [--repeat N] [--out PATH] [--verbose] [--max-requests N]
+        Usage: dotnet run --project samples/MafBenchmark -- [all|SCENARIO] [compare|off|off-concurrent|only|on] [--profile baseline|short|combined|compact|discovery|all] [--repeat N] [--out PATH] [--verbose] [--max-requests N]
         Use --list to list scenarios or --self-test to run known-correct scripts without credentials.
         Default: all compare, one repetition, maximum 20 model requests per run.
         Environment: OPENAI_API_KEY, OPENAI_CHAT_MODEL_NAME, OPENAI_BASE_URL (optional), DJS_WASM (optional).
@@ -53,6 +53,7 @@ if (scenarioName != "all" && !Scenarios.Names.Contains(scenarioName))
     throw new ArgumentException("Unknown scenario. Use --list.");
 if (!BenchmarkModes.IsValid(modeName))
     throw new ArgumentException("Mode must be compare, off, off-concurrent, only or on.");
+var profile = "baseline";
 var repetitions = 1;
 var maxRequests = 20;
 var verbose = false;
@@ -61,6 +62,9 @@ for (var i = 2; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--profile" when i + 1 < args.Length:
+            profile = args[++i];
+            break;
         case "--repeat" when i + 1 < args.Length:
             repetitions = int.Parse(args[++i]);
             break;
@@ -74,6 +78,7 @@ for (var i = 2; i < args.Length; i++)
         default: throw new ArgumentException("Unknown or incomplete argument: " + args[i]);
     }
 }
+if (!BenchmarkProfiles.Names.Contains(profile)) throw new ArgumentException("Unknown profile.");
 if (repetitions is < 1 or > 10 || maxRequests is < 1 or > 100)
     throw new ArgumentException("repeat must be 1–10; max-requests must be 1–100.");
 var apiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
@@ -107,7 +112,7 @@ try
         {
             cancellation.Token.ThrowIfCancellationRequested();
             Console.WriteLine($"Running {name} / {mode} / {r}...");
-            var result = await BenchmarkRunner.RunAsync(name, mode, r, runtime, NewClient(), verbose, maxRequests, cancellation.Token);
+            var result = await BenchmarkRunner.RunAsync(name, mode, r, runtime, NewClient(), verbose, maxRequests, cancellation.Token, profile);
             results.Add(result);
             Console.WriteLine($"{(result.Score.Correct && result.Error is null ? "PASS" : "FAIL")}  {result.Seconds:F2}s  " +
                 $"requests={result.ModelRequests}  calls={result.LocalToolCalls}  peak={result.PeakConcurrency}  " +
@@ -140,7 +145,7 @@ void Save()
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new
     {
-        schemaVersion = 3, model, transport, started, repetitions, maxRequests, results
+        schemaVersion = 3, profile, model, transport, started, repetitions, maxRequests, results
     }, new JsonSerializerOptions { WriteIndented = true }));
     File.Move(path + ".tmp", path, overwrite: true);
 }

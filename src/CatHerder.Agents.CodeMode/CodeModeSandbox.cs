@@ -31,7 +31,7 @@ public sealed class CodeModeSandbox
             NamespaceAliases = t.NamespaceAliases?.ToArray()
         }));
         _catalogueData = JsonSerializer.SerializeToElement(_catalog.Entries.Select(e =>
-            new { name = e.Tool.Name, id = e.Id, description = e.Description }));
+            new { name = e.Tool.Name, id = e.Id, description = CodeModeCatalog.DiscoveryDescription(e, _options.CompactDiscovery) }));
     }
 
     private static JsonElement CloneSchema(JsonElement schema)
@@ -47,7 +47,8 @@ public sealed class CodeModeSandbox
         var groups = _catalog.Entries.Where(e => !e.Tool.Deferred && !e.Tool.Declared)
             .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => (Name: g.Key, Entries: g.Select(e => (Entry: e,
-                Section: $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
+                Section: _options.CompactDeclarations ? SchemaDeclaration.CompactMember(e.Tool, e.Id) :
+                    $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
         var shown = SelectInline(groups);
         var listable = groups.Sum(g => g.Entries.Length);
         var unlisted = shown.Count < listable || _catalog.Entries.Any(e => e.Tool.Deferred);
@@ -69,6 +70,18 @@ public sealed class CodeModeSandbox
             + (persistentStore ? "\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls." : "\n- `store(key, value)` and `load(key)` keep JSON values during this script.")
             + (unlisted ? "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools." : "")
         };
+        if (_options.CompactInstructions)
+        {
+            sections[0] = "Run raw JavaScript in the code string, not a Markdown code fence. Async function body in djs; top-level await/return. No Node, filesystem, network or timers.\n" +
+                "Call await tools.<name>({args}) for JSON-compatible results; failures reject. Unfinished calls receive cancellation on script end. Batch (Promise.allSettled), chain or filter calls.\n" +
+                "Optional first line (lower limits only): // @options: " + options;
+            sections[1] = "Globals: text(value), console.log(...), return value (output); exit() (stop). " +
+                (persistentStore ? "store(key,value)/load(key) persist JSON between calls." : "store(key,value)/load(key) keep JSON during this script.") +
+                (_options.EnableImages ? " image(dataUrlOrImageBlock) emits an image; no remote URLs." : "") +
+                (unlisted ? "\nALL_TOOLS, await searchTools(query,{limit?,namespace?}), await describeTool(name), await describeNamespace(name) find unlisted tools." : "");
+        }
+        if (unlisted && _options.CompactDiscovery)
+            sections.Add("Discovery lists contain short descriptions. Use describeTool(name) for complete argument and return declarations. Search narrowly; do not print the entire catalogue.");
         if (declared.Length > 0)
             sections.Add("Declared tools that scripts can also call, with the same arguments; arrows show resolved return types: " + string.Join(", ", declared) + ".");
         if (groups.Length == 0) return string.Join("\n\n", sections);
@@ -85,7 +98,10 @@ public sealed class CodeModeSandbox
             }
             else if (visible.Length < group.Entries.Length)
                 catalogue.Add("(some tools not listed)");
-            catalogue.AddRange(visible.Select(e => e.Section));
+            if (_options.CompactDeclarations && visible.Length > 0)
+                catalogue.Add("```ts\ndeclare const tools: {\n" + string.Join("\n", visible.Select(e => e.Section)) + "\n};\n```");
+            else
+                catalogue.AddRange(visible.Select(e => e.Section));
         }
         sections.Add(string.Join("\n\n", catalogue));
         return string.Join("\n\n", sections);
@@ -229,7 +245,7 @@ public sealed class CodeModeSandbox
                         if (args[1].TryGetProperty("namespace", out var n) && n.ValueKind != JsonValueKind.Null)
                             ns = RequireString(n);
                     }
-                    return JsonSerializer.SerializeToElement(_catalog.Search(query, limit, ns));
+                    return JsonSerializer.SerializeToElement(_catalog.Search(query, limit, ns, _options.CompactDiscovery));
                 case "describeTool":
                     return JsonSerializer.SerializeToElement(_catalog.Find(RequireString(args))?.Description);
                 case "describeNamespace":

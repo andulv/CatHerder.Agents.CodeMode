@@ -120,3 +120,7 @@ The declared Promise<T> uses AIFunction.ReturnJsonSchema (or CodeModeTool.Output
 - A missing schema is described as unknown. A null return is JSON null. Exceptions are recoverable host errors (unless the enclosing execution is cancelled).
 
 On mode lists resolved return types for directly declared tools, since native function declarations may omit the return schema. The original AIFunction remains unchanged. For now, correct the function's return schema at the host boundary rather than adding an independent override.
+
+## Experimental compact descriptions and discovery
+
+The defaults retain the current reference format. The independent options CompactInstructions, CompactDeclarations and CompactDiscovery support controlled comparisons. CompactDeclarations groups selected signatures per namespace, preserving descriptions, guidelines and schema types. CompactDiscovery keeps the result shape (name and description) but changes description to a short semantic description (up to 256 characters plus truncation marker). This also applies to ALL_TOOLS. Use describeTool(name) for the unchanged full declaration. Ranking, capabilities and authorization do not change. Do not enable this option if scripts rely on declarations in discovery entries. These options are experimental; live-model comparisons determine whether any should become the default.

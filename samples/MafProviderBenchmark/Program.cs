@@ -7,7 +7,7 @@ using MafProviderBenchmark;
 if (args.Length == 0 || args[0] is "--help" or "-h")
 {
     Console.WriteLine("""
-        Usage: dotnet run --project samples/MafProviderBenchmark -- PROVIDER MODEL [all|SCENARIO] [compare|off|off-concurrent|only|on] [--repeat N] [--out PATH] [--verbose]
+        Usage: dotnet run --project samples/MafProviderBenchmark -- PROVIDER MODEL [all|SCENARIO] [compare|off|off-concurrent|only|on] [--profile baseline|short|combined|compact|discovery|all] [--repeat N] [--out PATH] [--verbose]
         Providers: anthropic, gemini-generate, gemini-interactions, openai-responses, openai-freeform, openai-chat
         Use --list or --self-test for credential-free checks.
         """);
@@ -37,6 +37,7 @@ if (scenarioName != "all" && !Scenarios.Names.Contains(scenarioName))
     throw new ArgumentException("Unknown scenario. Use --list.");
 if (!BenchmarkModes.IsValid(modeName))
     throw new ArgumentException("Mode must be compare, off, off-concurrent, only or on.");
+var profile = "baseline";
 var repetitions = 1;
 var maxRequests = 20;
 var verbose = false;
@@ -45,6 +46,9 @@ for (var i = 4; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--profile" when i + 1 < args.Length:
+            profile = args[++i];
+            break;
         case "--repeat" when i + 1 < args.Length: repetitions = int.Parse(args[++i]); break;
         case "--max-requests" when i + 1 < args.Length: maxRequests = int.Parse(args[++i]); break;
         case "--out" when i + 1 < args.Length: outputPath = args[++i]; break;
@@ -52,6 +56,7 @@ for (var i = 4; i < args.Length; i++)
         default: throw new ArgumentException("Unknown or incomplete option: " + args[i]);
     }
 }
+if (!BenchmarkProfiles.Names.Contains(profile)) throw new ArgumentException("Unknown profile.");
 if (repetitions is < 1 or > 10 || maxRequests is < 1 or > 100)
     throw new ArgumentException("repeat must be 1–10; max-requests must be 1–100.");
 using var cancellation = new CancellationTokenSource();
@@ -72,7 +77,7 @@ try
             cancellation.Token.ThrowIfCancellationRequested();
             using var connection = ProviderClients.Create(provider, model);
             var result = await BenchmarkRunner.RunAsync(name, mode, r, runtime, connection.Client,
-                verbose, maxRequests, cancellation.Token);
+                verbose, maxRequests, cancellation.Token, profile);
             results.Add(result);
             Console.WriteLine($"{name} / {mode} / {r}: {(result.Score.Correct && result.Error is null ? "PASS" : "FAIL")} " +
                 $"{result.Seconds:F2}s requests={result.ModelRequests} calls={result.LocalToolCalls} peak={result.PeakConcurrency} " +
@@ -98,7 +103,7 @@ void Save()
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new
     {
-        schemaVersion = 3, model, transport = provider, started, repetitions, maxRequests, results,
+        schemaVersion = 3, profile, model, transport = provider, started, repetitions, maxRequests, results,
         providerVersions = new { anthropic = "12.53.0", googleGenAI = "2.2.0", geminiInteractions = "b20fd343444e8203aec5e2df2e91132a947609e9" }
     }, new JsonSerializerOptions { WriteIndented = true }));
     File.Move(path + ".tmp", path, overwrite: true);

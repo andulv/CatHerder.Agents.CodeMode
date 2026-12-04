@@ -8,6 +8,12 @@ public sealed record CodeModeOptions
     /// <summary>Opt in only when the selected chat provider supports image tool results.</summary>
     public bool EnableImages { get; init; }
     public int MaxImageBytes { get; init; } = 128 * 1024;
+    /// <summary>Experimental: reduce fixed model-facing instructions. Default preserves the reference format.</summary>
+    public bool CompactInstructions { get; init; }
+    /// <summary>Experimental: group inline tool signatures in a single declaration per namespace.</summary>
+    public bool CompactDeclarations { get; init; }
+    /// <summary>Experimental: discovery lists contain short descriptions; describeTool retains the full declaration.</summary>
+    public bool CompactDiscovery { get; init; }
     public int InlineBudget { get; init; } = 3000;
     public int MaxOutputChars { get; init; } = 256 * 1024;
     public int MaxOutputItems { get; init; } = 1024;

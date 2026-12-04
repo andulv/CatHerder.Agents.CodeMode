@@ -40,3 +40,5 @@ The C# adaptations include the upstream MIT notice in THIRD-PARTY-NOTICES.md.
 The tests in PiDeclarationCompatibilityTests and PiModelCompatibilityTests use selected expected results from the pinned source and additional behaviour checks. Existing runtime, sandbox, function and MAF tests remain in the suite.
 
 This is a model-facing compatibility improvement, not a complete port of Pi. The next verification is to rerun the live console sample with the same models and add broader differential fixtures for remaining behavioural differences.
+
+The opt-in compact instruction, grouped declaration and compact discovery profiles are deliberate experiments beyond the pinned Pi prompt contract. Defaults retain individual declaration wrappers and full discovery declarations. Compact discovery changes the meaning of the description field only when explicitly enabled; describeTool remains unchanged.

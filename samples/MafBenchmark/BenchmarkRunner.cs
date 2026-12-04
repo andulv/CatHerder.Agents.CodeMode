@@ -18,6 +18,8 @@ public sealed record BenchmarkResult(string Scenario, string Mode, int Repetitio
     int LocalToolCalls, int PeakConcurrency, double Seconds, string[] Calls,
     IReadOnlyList<BenchmarkAnswer> Answers, string? Error, IReadOnlyList<BenchmarkRequestTrace> Trace)
 {
+    public string Profile { get; init; } = "baseline";
+    public string[] NestedDispatches { get; init; } = [];
     public int CodeModeDescriptionChars { get; init; }
     public int CodeModeDescriptionEstimatedTokens { get; init; }
     public long ToolDeclarationChars { get; init; }
@@ -36,17 +38,23 @@ public static class BenchmarkRunner
     };
 
     public static async Task<BenchmarkResult> RunAsync(string scenarioName, string mode, int repetition,
-        DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken)
+        DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken, string profile = "baseline")
     {
         var scenario = Scenarios.Create(scenarioName);
+        var options = BenchmarkProfiles.Apply(Options, profile);
+        var nested = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var direct = mode is "Off" or "OffConcurrent";
         var concurrent = mode is "OffConcurrent" or "On";
         // Both direct baselines expose the exact same complete catalogue, including deferred tools.
         // No dynamic discovery middleware is used in the baseline.
         var tools = direct
             ? scenario.Tools.Select(t => (AITool)t.Function).ToList()
-            : CodeModeFunction.CreateLoadout(runtime!, scenario.Tools, CodeModeFunction.InvokeDirectAsync,
-                Enum.Parse<CodeModeMode>(mode, true), Options, new CodeModeSession()).ToList();
+            : CodeModeFunction.CreateLoadout(runtime!, scenario.Tools, (function, args, outer, ct) =>
+                {
+                    nested.Enqueue(function.Name);
+                    return CodeModeFunction.InvokeDirectAsync(function, args, outer, ct);
+                },
+                Enum.Parse<CodeModeMode>(mode, true), options, new CodeModeSession()).ToList();
         var scriptChars = tools.OfType<CodeModeFunction>().Sum(t => t.Description.Length);
         // Adapter-independent estimate of declarations, not the provider's wire encoding.
         var declarationChars = tools.OfType<AIFunction>().Sum(t => (long)t.Name.Length + t.Description.Length +
@@ -101,6 +109,8 @@ public static class BenchmarkRunner
             calls.Length, scenario.Ledger.PeakConcurrency, watch.Elapsed.TotalSeconds, calls, answers, error,
             tracing.Trace)
         {
+            Profile = profile,
+            NestedDispatches = nested.ToArray(),
             CodeModeDescriptionChars = scriptChars,
             CodeModeDescriptionEstimatedTokens = (scriptChars + 3) / 4,
             ToolDeclarationChars = declarationChars,
@@ -113,11 +123,11 @@ public static class BenchmarkRunner
 
     // Execute a known-correct script through the actual AIFunction adapter, without a model.
     public static async Task<(BenchmarkCase Case, CaseScore Score, string[] Outputs)> RunReferenceAsync(
-        string name, DjsRuntime runtime, CancellationToken cancellationToken = default)
+        string name, DjsRuntime runtime, CancellationToken cancellationToken = default, string profile = "baseline")
     {
         var scenario = Scenarios.Create(name);
         var function = new CodeModeFunction(runtime, scenario.Tools, CodeModeFunction.InvokeDirectAsync,
-            Options, new CodeModeSession());
+            BenchmarkProfiles.Apply(Options, profile), new CodeModeSession());
         var scores = new List<TurnScore>();
         var outputs = new List<string>();
         foreach (var turn in scenario.Turns)

@@ -23,6 +23,20 @@ public static class SchemaDeclaration
         return $"{description}\n\ncodemode tool declaration:\n```ts\ndeclare const tools: {{ {id}(args: {Render(tool.InputSchema)}): Promise<{Render(tool.OutputSchema)}>; }};\n```";
     }
 
+    internal static string CompactMember(CodeModeTool tool, string id)
+    {
+        // Preserve descriptions and guidelines as comments. Keep schema comments on
+        // their own lines so the next member is not consumed by a line comment.
+        var lines = new List<string>();
+        if (id != tool.Name) lines.Add("Native name: " + tool.Name);
+        lines.Add(tool.Description);
+        lines.AddRange(tool.Guidelines ?? []);
+        var comments = string.Join("\n", lines.SelectMany(x => LineBreak.Split(x))
+            .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => "  // " + x.Trim()));
+        var signature = $"  {id}(args: {Render(tool.InputSchema)}): Promise<{Render(tool.OutputSchema)}>;";
+        return comments.Length == 0 ? signature : comments + "\n" + signature;
+    }
+
     public static string Render(JsonElement schema, int maxChars = 16_000)
     {
         if (maxChars <= 0) throw new ArgumentOutOfRangeException(nameof(maxChars));

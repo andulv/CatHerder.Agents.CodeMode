@@ -50,7 +50,15 @@ internal sealed class CodeModeCatalog
         return builder.Length == 0 ? "_" : builder.ToString();
     }
 
-    public object[] Search(string query, int limit, string? ns)
+    internal static string DiscoveryDescription(Entry entry, bool compact)
+    {
+        if (!compact) return entry.Description;
+        var description = Regex.Replace(entry.Tool.Description.Trim(), @"\s+", " ");
+        const int maxChars = 256;
+        return description.Length <= maxChars ? description : description[..maxChars] + "…";
+    }
+
+    public object[] Search(string query, int limit, string? ns, bool compact = false)
     {
         var candidates = Entries.Where(e => string.IsNullOrEmpty(ns) || NamespaceMatches(e.Tool, ns)).ToArray();
         var terms = Terms(query).ToHashSet();
@@ -83,7 +91,7 @@ internal sealed class CodeModeCatalog
             })
             .Where(x => x.Score > 0)
             .OrderByDescending(x => x.Exact).ThenByDescending(x => x.Covered).ThenByDescending(x => x.Score)
-            .Take(limit).Select(x => (object)new { name = x.Entry.Id, description = x.Entry.Description }).ToArray();
+            .Take(limit).Select(x => (object)new { name = x.Entry.Id, description = DiscoveryDescription(x.Entry, compact) }).ToArray();
     }
 
     public object? NamespaceDescription(string ns)
