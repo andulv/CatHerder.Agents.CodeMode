@@ -1,3 +1,4 @@
+using CatHerder.Agents.CodeMode;
 using System.Text.Json;
 using CatHerder.Agents.CodeMode.Djs;
 using CatHerder.Agents.CodeMode.MicrosoftAI;
