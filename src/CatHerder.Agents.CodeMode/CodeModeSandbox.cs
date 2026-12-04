@@ -55,14 +55,11 @@ public sealed class CodeModeSandbox
         var declared = _catalog.Entries.Where(e => e.Tool.Declared).Select(e =>
             $"`{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (direct name: `{e.Tool.Name}`)") +
             $" → `{SchemaDeclaration.Render(e.Tool.OutputSchema)}`").ToArray();
-        // The limits a script may lower with @options; the example shows the host's values.
-        var options = FormattableString.Invariant($"{{\"max_output_tokens\": {_options.MaxModelOutputChars / 4}, \"timeout_ms\": {Math.Max(1L, (long)_options.Runtime.Timeout.TotalMilliseconds)}}}");
         var sections = new List<string>
         {
             $$"""
             Run JavaScript that calls other tools. Pass raw JavaScript in the code string, not a Markdown code fence, run as an async function body in a djs sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.
             - `await tools.<name>({ ...args })` resolves to a JSON-compatible value and rejects with an Error on failure. Calls still running when the script ends receive cancellation.
-            - Optional first line, only to lower these limits: `// @options: {{options}}`
             - Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.
             """,
             "Globals:\n- `text(value)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block."
@@ -73,8 +70,7 @@ public sealed class CodeModeSandbox
         if (_options.CompactInstructions)
         {
             sections[0] = "Pass raw JavaScript in the code string, not a Markdown code fence. Async body in djs; top-level await/return. No Node, filesystem, network or timers.\n" +
-                "Call await tools.<name>({args}) for JSON-compatible results; failures reject. Unfinished calls receive cancellation on script end. Batch (Promise.allSettled), chain or filter calls.\n" +
-                "Optional first line (lower limits only): // @options: " + options;
+                "Call await tools.<name>({args}) for JSON-compatible results; failures reject. Unfinished calls receive cancellation on script end. Batch (Promise.allSettled), chain or filter calls.";
             sections[1] = "Globals: text(value), console.log(...), return value (output); exit() (stop). " +
                 (persistentStore ? "store(key,value)/load(key) persist JSON between calls." : "store(key,value)/load(key) keep JSON during this script.") +
                 (_options.EnableImages ? " image(dataUrlOrImageBlock) emits an image; no remote URLs." : "") +

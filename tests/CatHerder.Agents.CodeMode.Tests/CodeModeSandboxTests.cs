@@ -58,7 +58,8 @@ public sealed class CodeModeSandboxTests
         var listed = new CodeModeSandbox(runtime, [ReadTool],
             new() { Runtime = new() { Timeout = TimeSpan.FromMinutes(10) } }).CreateDescription();
         Assert.DoesNotContain("searchTools", listed);
-        Assert.Contains("// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 600000}", listed);
+        // The @options directive is accepted but not described: no model used it in ~200 live runs.
+        Assert.DoesNotContain("@options", listed);
         Assert.Contains("Script-only tools", listed);
         Assert.Contains("### `read`", listed);
 
