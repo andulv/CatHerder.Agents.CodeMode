@@ -31,24 +31,23 @@ public sealed class CodeModeSandbox
             NamespaceAliases = t.NamespaceAliases?.ToArray()
         }));
         _catalogueData = JsonSerializer.SerializeToElement(_catalog.Entries.Select(e =>
-            new { name = e.Tool.Name, id = e.Id, description = CodeModeCatalog.DiscoveryDescription(e, _options.CompactDiscovery) }));
+            new { name = e.Tool.Name, id = e.Id, description = CodeModeCatalog.DiscoveryDescription(e) }));
     }
 
     private static JsonElement CloneSchema(JsonElement schema)
         => schema.ValueKind == JsonValueKind.Undefined ? default : schema.Clone();
 
     /// <summary>
-    /// The model-facing description. It lists the tools that are neither deferred nor declared
-    /// directly, within the inline budget; declared tools are named in one line. The discovery
-    /// globals are described only when some callable tool is not listed and not declared.
+    /// The model-facing description: how to call tools, the globals, and the script-only tools'
+    /// declarations (one block per namespace, within the inline budget). Declared tools are named
+    /// in one line. The discovery functions are described only when some callable tool is unlisted.
     /// </summary>
     public string CreateDescription(bool persistentStore = false)
     {
         var groups = _catalog.Entries.Where(e => !e.Tool.Deferred && !e.Tool.Declared)
             .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => (Name: g.Key, Entries: g.Select(e => (Entry: e,
-                Section: _options.CompactDeclarations ? SchemaDeclaration.CompactMember(e.Tool, e.Id) :
-                    $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
+                Section: SchemaDeclaration.CompactMember(e.Tool, e.Id))).ToArray())).ToArray();
         var shown = SelectInline(groups);
         var listable = groups.Sum(g => g.Entries.Length);
         var unlisted = shown.Count < listable || _catalog.Entries.Any(e => e.Tool.Deferred);
@@ -57,27 +56,14 @@ public sealed class CodeModeSandbox
             $" → `{SchemaDeclaration.Render(e.Tool.OutputSchema)}`").ToArray();
         var sections = new List<string>
         {
-            $$"""
-            Run JavaScript that calls other tools. Pass raw JavaScript in the code string, not a Markdown code fence, run as an async function body in a djs sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.
-            - `await tools.<name>({ ...args })` resolves to a JSON-compatible value and rejects with an Error on failure. Calls still running when the script ends receive cancellation.
-            - Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.
-            """,
-            "Globals:\n- `text(value)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block."
-            + (_options.EnableImages ? "\n- `image(dataUrlOrImageBlock)` adds an inline image. Use base64 data URLs or image blocks; remote URLs are not supported." : "")
-            + (persistentStore ? "\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls." : "\n- `store(key, value)` and `load(key)` keep JSON values during this script.")
-            + (unlisted ? "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools." : "")
+            "Run JavaScript that calls tools. Pass raw JavaScript in the code string (no code fence), as an async function body in a djs sandbox: top-level `await` and `return` work. No Node, file system, network or timers.\n"
+            + "- `await tools.<name>({ ...args })` resolves to a JSON-compatible value and rejects with an Error on failure. Calls still running when the script ends are cancelled.\n"
+            + "- Use codemode to batch independent calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
+            "Globals: `text(value)`, `console.log(...)` and a top-level `return` add output; `exit()` ends the script. Several text items each start with a `==> text N/M <==` line; console lines follow in one `<console_output>` block."
+            + (_options.EnableImages ? " `image(dataUrlOrImageBlock)` adds an inline image (base64 data URL or image block; no remote URLs)." : "")
+            + (persistentStore ? " `store(key, value)` and `load(key)` keep JSON values across codemode calls." : " `store(key, value)` and `load(key)` keep JSON values during this script.")
+            + (unlisted ? "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools. Search results carry a short description; `describeTool(name)` gives the full declaration." : "")
         };
-        if (_options.CompactInstructions)
-        {
-            sections[0] = "Pass raw JavaScript in the code string, not a Markdown code fence. Async body in djs; top-level await/return. No Node, filesystem, network or timers.\n" +
-                "Call await tools.<name>({args}) for JSON-compatible results; failures reject. Unfinished calls receive cancellation on script end. Batch (Promise.allSettled), chain or filter calls.";
-            sections[1] = "Globals: text(value), console.log(...), return value (output); exit() (stop). " +
-                (persistentStore ? "store(key,value)/load(key) persist JSON between calls." : "store(key,value)/load(key) keep JSON during this script.") +
-                (_options.EnableImages ? " image(dataUrlOrImageBlock) emits an image; no remote URLs." : "") +
-                (unlisted ? "\nALL_TOOLS, await searchTools(query,{limit?,namespace?}), await describeTool(name), await describeNamespace(name) find unlisted tools." : "");
-        }
-        if (unlisted && _options.CompactDiscovery)
-            sections.Add("Discovery lists contain short descriptions. Use describeTool(name) for complete argument and return declarations. Search narrowly; do not print the entire catalogue.");
         if (declared.Length > 0)
             sections.Add("Declared tools that scripts can also call, with the same arguments; arrows show resolved return types: " + string.Join(", ", declared) + ".");
         if (groups.Length == 0) return string.Join("\n\n", sections);
@@ -85,19 +71,14 @@ public sealed class CodeModeSandbox
         foreach (var group in groups)
         {
             var visible = group.Entries.Where(e => shown.Contains(e.Entry.Id)).ToArray();
+            var listing = visible.Length == group.Entries.Length ? "" : visible.Length == 0 ? " (tools not listed)" : " (some tools not listed)";
+            var summary = group.Entries[0].Entry.Tool.NamespaceDescription?.Trim();
             if (group.Name.Length > 0)
-            {
-                var listing = visible.Length == group.Entries.Length ? "" : visible.Length == 0
-                    ? " (tools not listed)" : " (some tools not listed)";
-                var summary = group.Entries[0].Entry.Tool.NamespaceDescription?.Trim();
                 catalogue.Add("## " + group.Name + listing + (string.IsNullOrEmpty(summary) ? "" : "\n" + summary));
-            }
-            else if (visible.Length < group.Entries.Length)
-                catalogue.Add("(some tools not listed)");
-            if (_options.CompactDeclarations && visible.Length > 0)
+            else if (listing.Length > 0)
+                catalogue.Add(listing.Trim());
+            if (visible.Length > 0)
                 catalogue.Add("```ts\ndeclare const tools: {\n" + string.Join("\n", visible.Select(e => e.Section)) + "\n};\n```");
-            else
-                catalogue.AddRange(visible.Select(e => e.Section));
         }
         sections.Add(string.Join("\n\n", catalogue));
         return string.Join("\n\n", sections);
@@ -241,7 +222,7 @@ public sealed class CodeModeSandbox
                         if (args[1].TryGetProperty("namespace", out var n) && n.ValueKind != JsonValueKind.Null)
                             ns = RequireString(n);
                     }
-                    return JsonSerializer.SerializeToElement(_catalog.Search(query, limit, ns, _options.CompactDiscovery));
+                    return JsonSerializer.SerializeToElement(_catalog.Search(query, limit, ns));
                 case "describeTool":
                     return JsonSerializer.SerializeToElement(_catalog.Find(RequireString(args))?.Description);
                 case "describeNamespace":

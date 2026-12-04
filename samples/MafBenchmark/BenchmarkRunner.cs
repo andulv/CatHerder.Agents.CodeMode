@@ -18,7 +18,6 @@ public sealed record BenchmarkResult(string Scenario, string Mode, int Repetitio
     int LocalToolCalls, int PeakConcurrency, double Seconds, string[] Calls,
     IReadOnlyList<BenchmarkAnswer> Answers, string? Error, IReadOnlyList<BenchmarkRequestTrace> Trace)
 {
-    public string Profile { get; init; } = "baseline";
     public string[] NestedDispatches { get; init; } = [];
     public int CodeModeDescriptionChars { get; init; }
     public int CodeModeDescriptionEstimatedTokens { get; init; }
@@ -34,10 +33,10 @@ public static class BenchmarkRunner
     public static CodeModeOptions Options { get; } = new();
 
     public static async Task<BenchmarkResult> RunAsync(string scenarioName, string mode, int repetition,
-        DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken, string profile = "baseline")
+        DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken)
     {
         var scenario = Scenarios.Create(scenarioName);
-        var options = BenchmarkProfiles.Apply(Options, profile);
+        var options = Options;
         var nested = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var direct = mode is "Off" or "OffConcurrent";
         var concurrent = mode is "OffConcurrent" or "On";
@@ -105,7 +104,6 @@ public static class BenchmarkRunner
             calls.Length, scenario.Ledger.PeakConcurrency, watch.Elapsed.TotalSeconds, calls, answers, error,
             tracing.Trace)
         {
-            Profile = profile,
             NestedDispatches = nested.ToArray(),
             CodeModeDescriptionChars = scriptChars,
             CodeModeDescriptionEstimatedTokens = (scriptChars + 3) / 4,
@@ -119,11 +117,11 @@ public static class BenchmarkRunner
 
     // Execute a known-correct script through the actual AIFunction adapter, without a model.
     public static async Task<(BenchmarkCase Case, CaseScore Score, string[] Outputs)> RunReferenceAsync(
-        string name, DjsRuntime runtime, CancellationToken cancellationToken = default, string profile = "baseline")
+        string name, DjsRuntime runtime, CancellationToken cancellationToken = default)
     {
         var scenario = Scenarios.Create(name);
         var function = new CodeModeFunction(runtime, scenario.Tools, CodeModeFunction.InvokeDirectAsync,
-            BenchmarkProfiles.Apply(Options, profile), new CodeModeSession());
+            Options, new CodeModeSession());
         var scores = new List<TurnScore>();
         var outputs = new List<string>();
         foreach (var turn in scenario.Turns)

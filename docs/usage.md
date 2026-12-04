@@ -121,6 +121,15 @@ The declared Promise<T> uses AIFunction.ReturnJsonSchema (or CodeModeTool.Output
 
 On mode lists resolved return types for directly declared tools, since native function declarations may omit the return schema. The original AIFunction remains unchanged. For now, correct the function's return schema at the host boundary rather than adding an independent override.
 
-## Experimental compact descriptions and discovery
+## Description and discovery format
 
-The defaults retain the current reference format. The independent options CompactInstructions, CompactDeclarations and CompactDiscovery support controlled comparisons. CompactDeclarations groups selected signatures per namespace, preserving descriptions, guidelines and schema types. CompactDiscovery keeps the result shape (name and description) but changes description to a short semantic description (up to 256 characters plus truncation marker). This also applies to ALL_TOOLS. Use describeTool(name) for the unchanged full declaration. Ranking, capabilities and authorization do not change. Do not enable this option if scripts rely on declarations in discovery entries. These options are experimental; live-model comparisons determine whether any should become the default.
+There is one format, chosen by the CatHerder owners (not configurable):
+
+- The fixed instructions are one short paragraph on calling tools and one on the globals.
+- Script-only tools are listed in one `declare const tools: { … }` block per namespace, each
+  tool's description (and guidelines, native name) as comments above its signature.
+- `searchTools()` and `ALL_TOOLS` carry a tool's name and a one-line description (at most 256
+  characters); `describeTool(name)` returns the full declaration. This keeps a large catalogue
+  cheap to search: on the 100-tool fixture, `ALL_TOOLS` is 10.4k characters instead of 23.4k.
+
+The `--inspect` command of the benchmark prints the description size per scenario and mode.

@@ -62,4 +62,4 @@ CI builds the provider project and exercises the free-form wire transformation u
 
 Use OffConcurrent as the primary baseline. Compare rotates OffConcurrent, On, Only and Off. Schema v3 reports description sizes and direct/script calls. Use a current Haiku model ID from your Anthropic account, for example `anthropic "$HAIKU_MODEL" search-fetch compare --repeat 3`. The mixed-exposure scenario tests script-only direct-call attempts. The baseline exposes all tools, while On uses mixed exposure and Only hides direct declarations. These modes have equivalent underlying capabilities, not identical visible tool lists.
 
-Both consoles support `--profile baseline|short|combined|compact|discovery|all`. The free-form adapter adjusts the raw-code instruction for both baseline and short formats. See [local validation plan](../../docs/benchmarks/integration-validation.md).
+See [local validation plan](../../docs/benchmarks/integration-validation.md).

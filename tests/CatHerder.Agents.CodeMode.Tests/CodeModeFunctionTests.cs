@@ -124,7 +124,7 @@ public sealed class CodeModeFunctionTests
         var codemode = Assert.IsType<CodeModeFunction>(on[^1]);
         Assert.Contains("`double_value` → `number`", codemode.Description);
         Assert.DoesNotContain("Double an integer.", codemode.Description);
-        Assert.Contains("### `seven`", codemode.Description);
+        Assert.Contains("  // Return seven.\n  seven(args: ", codemode.Description);
         Assert.DoesNotContain("searchTools", codemode.Description);
         var output = Assert.IsType<string>(await codemode.InvokeAsync(new()
         {
@@ -134,7 +134,7 @@ public sealed class CodeModeFunctionTests
 
         var only = Assert.IsType<CodeModeFunction>(Assert.Single(CodeModeFunction.CreateLoadout(runtime, tools,
             CodeModeFunction.InvokeDirectAsync, CodeModeMode.Only)));
-        Assert.Contains("### `double_value`\nDouble an integer.", only.Description);
+        Assert.Contains("  // Double an integer.\n  double_value(args: {", only.Description);
         Assert.DoesNotContain("Declared tools", only.Description);
     }
     [Fact]

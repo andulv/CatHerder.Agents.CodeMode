@@ -52,16 +52,21 @@ public sealed class CodeModeSandboxTests
     }
 
     [Fact]
-    public void DescriptionDescribesDiscoveryOnlyWhenSomethingIsUnlistedAndShowsTheHostLimits()
+    public void DescriptionListsToolsInOneBlockAndDescribesDiscoveryOnlyWhenSomethingIsUnlisted()
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
-        var listed = new CodeModeSandbox(runtime, [ReadTool],
-            new() { Runtime = new() { Timeout = TimeSpan.FromMinutes(10) } }).CreateDescription();
+        var listed = new CodeModeSandbox(runtime, [ReadTool with { Namespace = null }, new("write", "Write a document")]).CreateDescription();
         Assert.DoesNotContain("searchTools", listed);
         // The @options directive is accepted but not described: no model used it in ~200 live runs.
         Assert.DoesNotContain("@options", listed);
         Assert.Contains("Script-only tools", listed);
-        Assert.Contains("### `read`", listed);
+        // One declaration block for the group; each tool's description is a comment above its signature.
+        // Both tools sit in the root group, so they share one block.
+        Assert.Equal(1, listed.Split("declare const tools:").Length - 1);
+        Assert.Contains("  // Read a document\n  read(args: unknown): Promise<unknown>;", listed);
+        Assert.Contains("  // Write a document\n  write(args: unknown): Promise<unknown>;", listed);
+        // The full declaration of one tool, as describeTool(name) returns it.
+        Assert.Contains("```ts", SchemaDeclaration.Sample(ReadTool, "read"));
 
         Assert.Contains("searchTools", new CodeModeSandbox(runtime, [SearchTool, ReadTool]).CreateDescription());
         var overBudget = new CodeModeSandbox(runtime, [ReadTool with { Namespace = null }, new("other", new string('x', 400))],
@@ -209,5 +214,28 @@ public sealed class CodeModeSandboxTests
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
         Assert.Throws<ArgumentException>(() => new CodeModeSandbox(runtime, [SearchTool, SearchTool with { Name = "search_docs" }]));
+    }
+}
+
+public sealed class DiscoveryResultTests
+{
+    [Fact]
+    public async Task Search_results_carry_a_short_description_and_describeTool_the_full_declaration()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var schema = JsonSerializer.Deserialize<JsonElement>("""{"type":"object","properties":{"id":{"string":{"type":"string"}}},"required":["id"]}""");
+        var description = "Read a document by ID. " + new string('x', 400);
+        var tools = new[] { new CodeModeTool("read-doc", description, schema, Namespace: "docs", Deferred: true) };
+        var sandbox = new CodeModeSandbox(runtime, tools);
+        var result = await sandbox.ExecuteAsync("""
+            const hits = await searchTools("read document", { namespace: "docs" });
+            return [hits[0].name, hits[0].description.length, (await describeTool("read_doc")).includes("declare const tools:")];
+            """, (_, _, _) => throw new InvalidOperationException("Unexpected tool call."),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        var value = result.Value!.Value;
+        Assert.Equal("read_doc", value[0].GetString());
+        Assert.Equal(256 + 1, value[1].GetInt32()); // 256 characters and the ellipsis
+        Assert.True(value[2].GetBoolean());
     }
 }

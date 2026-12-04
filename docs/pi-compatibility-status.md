@@ -41,4 +41,4 @@ The tests in PiDeclarationCompatibilityTests and PiModelCompatibilityTests use s
 
 This is a model-facing compatibility improvement, not a complete port of Pi. The next verification is to rerun the live console sample with the same models and add broader differential fixtures for remaining behavioural differences.
 
-The opt-in compact instruction, grouped declaration and compact discovery profiles are deliberate experiments beyond the pinned Pi prompt contract. Defaults retain individual declaration wrappers and full discovery declarations. Compact discovery changes the meaning of the description field only when explicitly enabled; describeTool remains unchanged.
+The description format is deliberately more compact than the pinned Pi prompt: one fixed instruction text, one declaration block per namespace, and short descriptions in discovery results (full declarations through describeTool). There are no profile options.
