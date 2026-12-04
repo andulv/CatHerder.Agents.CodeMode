@@ -135,9 +135,10 @@ public sealed class DjsRuntime : IDisposable
 
                     // Read all arguments before resuming the VM (GC can move them).
                     var count = abi.Op(DjsOp.NewHostCalls, vm);
-                    if (count < 0 || count > options.MaxHostCalls - issued ||
-                        count > options.MaxConcurrentHostCalls - pending.Count)
-                        throw new DjsException(DjsErrorKind.Limit, "Host call limit exceeded.");
+                    // No call-count or concurrency limit: fuel and the deadline bound a script,
+                    // and the host's dispatcher owns tool policy. issued/peak stay as diagnostics.
+                    if (count < 0)
+                        throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");
                     var ids = abi.Out(checked(count * 4));
                     if (ids.Length != count * 4)
                         throw new DjsException(DjsErrorKind.Sandbox, "Invalid host call list.");

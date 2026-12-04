@@ -75,7 +75,7 @@ Pass a new CodeModeSession per session or branch to obtain an in-memory transact
 
 ## Limits
 
-CodeModeOptions configures output, store and inline declaration limits. DjsOptions configures time, fuel, heap, WASM memory, source, bridge message size, total host calls and concurrent host calls. A script may request a smaller timeout and output budget via its first-line @options directive. It cannot raise the host's limits.
+CodeModeOptions configures output, store and inline declaration limits. DjsOptions configures time, fuel, heap, WASM memory, source and bridge message size. The number of host calls, total or concurrent, is not limited: fuel and the deadline bound a script, and the host's dispatcher owns tool policy (add throttling there if a tool needs it). A script may request a smaller timeout and output budget via its first-line @options directive. It cannot raise the host's limits.
 
 Current defaults are deliberately conservative. They are not Pi's exact defaults. Output tokens are estimated at four characters per token; truncated content is not written to a temporary file. The host must bound tool response sizes before serialization and enforce aggregate admission limits, including tool operations that ignore cancellation.
 
@@ -89,7 +89,7 @@ Optional image() output is available for providers supporting multimodal functio
 
 ## Tests
 
-The tests cover the original djs viability probe, runtime round trips with Unicode and structured data, parallel calls, cancellation, fuel and call limits, fresh VM isolation, the scripting API, discovery, output, store rollback, early exit, deferred exposure, and the Microsoft.Extensions.AI/MAF invocation path using a deterministic fake client. The GitHub Actions workflow builds and tests the solution on Linux x64.
+The tests cover the original djs viability probe, runtime round trips with Unicode and structured data, parallel calls, cancellation, fuel limits, unlimited host calls, fresh VM isolation, the scripting API, discovery, output, store rollback, early exit, deferred exposure, and the Microsoft.Extensions.AI/MAF invocation path using a deterministic fake client. The GitHub Actions workflow builds and tests the solution on Linux x64.
 
 ## Image output
 

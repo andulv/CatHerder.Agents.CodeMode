@@ -86,14 +86,34 @@ public sealed class DjsRuntimeTests
     }
 
     [Fact]
-    public async Task HostCallLimit()
+    public async Task ManyHostCallsAreNotLimited()
     {
+        // Beyond the removed limits (100 per script, 16 at once): fuel and the deadline bound scripts.
         using var runtime = new DjsRuntime(WasmPath());
-        var error = await Assert.ThrowsAsync<DjsException>(() => runtime.ExecuteAsync("""
-            await Promise.all([callHost("echo", 1), callHost("echo", 2)]);
-            """, (_, args, _) => ValueTask.FromResult(args), new() { MaxHostCalls = 1 },
-            TestContext.Current.CancellationToken));
-        Assert.Equal(DjsErrorKind.Limit, error.Kind);
+        var peak = 0;
+        var inFlight = 0;
+        var result = await runtime.ExecuteAsync("""
+            let sum = 0;
+            for (let i = 0; i < 150; i++) sum += await callHost("echo", 1);
+            const parallel = await Promise.all(Array.from({ length: 64 }, () => callHost("echo", 1)));
+            return sum + parallel.length;
+            """, async (_, args, _) =>
+            {
+                var now = Interlocked.Increment(ref inFlight);
+                InterlockedMax(ref peak, now);
+                await Task.Delay(5);
+                Interlocked.Decrement(ref inFlight);
+                return args;
+            }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(214, result.GetInt32());
+        Assert.True(peak > 16, $"peak concurrency {peak}");
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int current;
+        while ((current = Volatile.Read(ref target)) < value &&
+            Interlocked.CompareExchange(ref target, value, current) != current) { }
     }
 
     [Fact]

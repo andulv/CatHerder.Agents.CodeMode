@@ -42,7 +42,7 @@ The pinned MAF version supports `ChatClientAgentOptions.AllowConcurrentInvocatio
 
 Every run uses a new fixture, agent session and (when enabled) CodeModeSession. Each turn has an exact expected JSON answer. The existing strict scorer accepts object key order differences, equivalent decimal numeric values and a single JSON fence. Array order matters. It checks required tool calls, including arguments encoded as coverage keys, and rejects decoy calls. Schema v2 retains that strict result while reporting semantic-answer correctness and operational tool-policy correctness independently. Semantic scoring accepts one unambiguous JSON answer surrounded by prose/fences, but rejects incorrect, missing, or multiple conflicting JSON values. Operational scoring still requires all tool coverage and rejects decoys and prohibited retries. These are task-specific checks, not a general assessment of reasoning.
 
-The parallel scenario configures a 32-call concurrency limit for the benchmark, above the library default. Local asynchronous operations wait 50 ms to make concurrency observable. No external tools or filesystem mutation are involved.
+The parallel scenario uses the library defaults (host calls are not limited). Local asynchronous operations wait 50 ms to make concurrency observable. No external tools or filesystem mutation are involved.
 
 ## Results
 

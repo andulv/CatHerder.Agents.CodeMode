@@ -31,11 +31,7 @@ public sealed record BenchmarkResult(string Scenario, string Mode, int Repetitio
 
 public static class BenchmarkRunner
 {
-    // The 24-call benchmark intentionally permits a larger batch than the production default.
-    public static CodeModeOptions Options { get; } = new()
-    {
-        Runtime = new DjsOptions { MaxConcurrentHostCalls = 32 }
-    };
+    public static CodeModeOptions Options { get; } = new();
 
     public static async Task<BenchmarkResult> RunAsync(string scenarioName, string mode, int repetition,
         DjsRuntime? runtime, IChatClient client, bool verbose, int maxRequests, CancellationToken cancellationToken, string profile = "baseline")
