@@ -120,6 +120,55 @@ public sealed class BenchmarkFixtureTests
         Assert.Equal(new[] { "On", "Only", "Off", "OffConcurrent" }, BenchmarkModes.ForRun("compare", 2));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnModeTracksDirectAndScriptRoutesAndRejectsUnavailableCalls(bool invalid)
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        using var client = new MixedClient(invalid);
+        var result = await BenchmarkRunner.RunAsync("search-fetch", "On", 1, runtime, client,
+            false, 8, TestContext.Current.CancellationToken);
+        Assert.Equal(!invalid, result.Score.Correct);
+        Assert.Equal(1, result.DirectModelCalls);
+        Assert.Equal(1, result.ScriptModelCalls);
+        Assert.Equal(new[] { "fetch_doc" }, result.NestedDispatches);
+        Assert.Equal(invalid ? new[] { "fetch_doc" } : Array.Empty<string>(), result.UnavailableDirectCallAttempts);
+        Assert.True(result.CodeModeDescriptionChars > 0);
+        Assert.True(result.ToolDeclarationChars > result.CodeModeDescriptionChars);
+    }
+
+    private sealed class MixedClient(bool invalid) : IChatClient
+    {
+        private int _requests;
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var n = ++_requests;
+            if (n == 1)
+            {
+                Assert.Contains(options!.Tools!, t => t.Name == "search_docs");
+                Assert.DoesNotContain(options.Tools!, t => t.Name == "fetch_doc");
+                return Task.FromResult(Call("search_docs", new() { ["query"] = "Orion release guide" }));
+            }
+            if (invalid && n == 2)
+                return Task.FromResult(Call("fetch_doc", new() { ["id"] = "DOC-K9" }));
+            if (n == (invalid ? 3 : 2))
+                return Task.FromResult(Call("codemode", new() { ["code"] = "return await tools.fetch_doc({id:'DOC-K9'});" }));
+            return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                Scenarios.Create("search-fetch").Turns[0].ExpectedJson)) { FinishReason = ChatFinishReason.Stop });
+            ChatResponse Call(string name, Dictionary<string, object?> args) =>
+                new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c" + n, name, args)]))
+                { FinishReason = ChatFinishReason.ToolCalls };
+        }
+        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
+        public void Dispose() { }
+    }
+
     private sealed class ParallelBenchmarkChatClient : IChatClient
     {
         private int _requests;

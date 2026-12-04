@@ -72,7 +72,7 @@ public sealed class CodeModeSandbox
         };
         if (_options.CompactInstructions)
         {
-            sections[0] = "Run raw JavaScript in the code string, not a Markdown code fence. Async function body in djs; top-level await/return. No Node, filesystem, network or timers.\n" +
+            sections[0] = "Pass raw JavaScript in the code string, not a Markdown code fence. Async body in djs; top-level await/return. No Node, filesystem, network or timers.\n" +
                 "Call await tools.<name>({args}) for JSON-compatible results; failures reject. Unfinished calls receive cancellation on script end. Batch (Promise.allSettled), chain or filter calls.\n" +
                 "Optional first line (lower limits only): // @options: " + options;
             sections[1] = "Globals: text(value), console.log(...), return value (output); exit() (stop). " +

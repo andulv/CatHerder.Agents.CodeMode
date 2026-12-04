@@ -62,3 +62,26 @@ dotnet test
 The self-test executes each known-correct reference script through the actual CodeMode AIFunction and scores the result. Reference scripts and expected answers are not supplied to the live model. The xUnit tests exercise the same fixtures and scorer. CI requires no API credentials.
 
 The test project uses the standard VSTest/xUnit runner so it integrates with a parent solution's normal `dotnet test` command. The live-provider results must be obtained separately; fixture tests do not establish live model success.
+
+## Prompt and discovery experiments (#4 and #6)
+
+Use `--profile` with either benchmark console. Default baseline retains the current description and discovery format. Profiles:
+
+| Profile | Difference |
+|---|---|
+| baseline | Current format |
+| short | Short fixed instructions only |
+| combined | Group inline tool declarations by namespace |
+| compact | Short + combined |
+| discovery | Short discovery entries; full describeTool unchanged |
+| all | All three experiments |
+
+No provider credentials are necessary to measure declaration and discovery sizes:
+
+```bash
+dotnet run --project samples/MafBenchmark -c Release -- --inspect
+```
+
+This prints CSV-like tables for every scenario, profile and mode, then actual serialized discovery result lengths for the 100-tool fixture. Counts are characters and approximate tokens, not provider billing. NestedDispatches records actual calls entering the script dispatcher; DirectModelCalls and ScriptModelCalls count requested model calls, not necessarily successful invocations.
+
+For live testing, start with a baseline before enabling one experiment at a time. Use a separate report file per model, mode, scenario and profile. The default compare now runs four modes, so avoid repeating identical direct baselines for each profile; compare only On or Only when isolating prompt changes. See [local validation plan](../../docs/benchmarks/integration-validation.md).

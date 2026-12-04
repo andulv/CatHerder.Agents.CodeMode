@@ -10,7 +10,7 @@ if (args.Length > 0 && args[0] is "--help" or "-h")
 {
     Console.WriteLine("""
         Usage: dotnet run --project samples/MafBenchmark -- [all|SCENARIO] [compare|off|off-concurrent|only|on] [--profile baseline|short|combined|compact|discovery|all] [--repeat N] [--out PATH] [--verbose] [--max-requests N]
-        Use --list to list scenarios or --self-test to run known-correct scripts without credentials.
+        Use --list, --inspect (description/discovery sizes), or --self-test without credentials.
         Default: all compare, one repetition, maximum 20 model requests per run.
         Environment: OPENAI_API_KEY, OPENAI_CHAT_MODEL_NAME, OPENAI_BASE_URL (optional), DJS_WASM (optional).
         Standard OpenAI endpoint: Responses API. Other endpoints: Chat Completions.
@@ -28,6 +28,13 @@ if (args.Length == 1 && args[0] == "--list")
 }
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+
+if (args.Length == 1 && args[0] == "--inspect")
+{
+    using var probe = new DjsRuntime(FindWasm());
+    await BenchmarkInspection.RunAsync(probe, cancellation.Token);
+    return 0;
+}
 
 if (args.Length == 1 && args[0] == "--self-test")
 {

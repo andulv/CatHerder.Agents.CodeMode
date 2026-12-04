@@ -37,6 +37,9 @@ jobs:
       - name: Check benchmark catalogue
         run: dotnet run --project samples/MafBenchmark --configuration Release --no-build -- --list
 
+      - name: Inspect benchmark description and discovery sizes
+        run: dotnet run --project samples/MafBenchmark --configuration Release --no-build -- --inspect
+
       - name: Run tests
         run: dotnet test --configuration Release --no-build --logger "trx" --results-directory "${{ github.workspace }}/TestResults"
 
