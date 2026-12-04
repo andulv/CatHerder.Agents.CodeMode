@@ -15,7 +15,7 @@ These are calls on the host's existing OpenTelemetry builders. No OpenTelemetry 
 
 A script running with a CodeModeSession has a session.wait span (gate acquisition) followed by a session.hold span (gate held). A script span contains a runtime span, which contains asynchronous host spans, which contain tool spans for authorized catalogue entries. The host/tool span stays active until that operation really returns, even if the runtime span has ended.
 
-The operation names are fixed: script, runtime, host, tool, session.wait, session.hold. Outcomes are ok, error, cancelled, script_error, fuel, timeout, limit and sandbox_error. A script can succeed after catching a failed tool call. A host that ignores cancellation and later succeeds has outcome ok; do not treat it as cancelled merely because the guest ended.
+The operation names are fixed: script, runtime, host, tool, session.wait, session.hold. Outcomes are ok, error, cancelled, script_error, timeout, limit and sandbox_error. A script can succeed after catching a failed tool call. A host that ignores cancellation and later succeeds has outcome ok; do not treat it as cancelled merely because the guest ended.
 
 ## Metrics
 
@@ -33,7 +33,7 @@ The operation names are fixed: script, runtime, host, tool, session.wait, sessio
 | host.request.size / host.response.size | Histogram, characters | Serialized bridge envelopes; includes discovery calls and errors |
 | runtime.vm.run.duration | Histogram, seconds | Sum of time in djs Run operations per execution, not CPU time |
 | runtime.host.wait.duration | Histogram, seconds | Sum of time explicitly waiting for pending host calls per execution |
-| runtime.fuel.used | Histogram, instructions | Reported djs fuel consumed in completed Run operations |
+| runtime.fuel.used | Histogram, instructions | Reported djs fuel consumed in completed Run operations (measured, not limited) |
 | runtime.wasm.memory.size | Histogram, bytes | Final WASM linear memory length before store disposal, when initialized |
 | runtime.host.calls | Histogram, calls | Async bridge calls issued per execution |
 | runtime.host.pending.peak | Histogram, calls | Peak size of pending bridge task dictionary, including completed but unsettled calls |
@@ -59,6 +59,6 @@ Synchronous control calls are included in runtime duration and output/store meas
 
 ## Verification
 
-DiagnosticsTests use ActivityListener and MeterListener with no provider credentials. They check parent/child relationships, metrics, absence of payload tags, recovered tool errors, fuel classification, cancellation with an outstanding host call, session-gate cancellation, and committed store size.
+DiagnosticsTests use ActivityListener and MeterListener with no provider credentials. They check parent/child relationships, metrics, absence of payload tags, recovered tool errors, cancellation with an outstanding host call, session-gate cancellation, and committed store size.
 
 Instrumentation is the first part of phase 3. Aggregate limits, backpressure, actual lifetime enforcement, hostile-script coverage, endurance measurements and packaging are separate tasks.

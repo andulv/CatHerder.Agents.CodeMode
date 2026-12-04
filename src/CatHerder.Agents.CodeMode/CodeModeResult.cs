@@ -53,7 +53,7 @@ public sealed record CodeModeResult(bool Ok, JsonElement? Value, IReadOnlyList<C
     public IReadOnlyList<AIContent> FormatContentForModel()
     {
         var items = FormatItems();
-        // Keep the shared text budget. Image bytes were already charged to the sandbox output limit.
+        // Keep the shared text budget; images are not counted in it.
         var length = items.Where(x => x.Image is null).Sum(x => (long)x.Text.Length + 1);
         if (length > ModelOutputChars)
         {

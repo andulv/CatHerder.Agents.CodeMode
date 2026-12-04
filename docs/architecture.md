@@ -74,7 +74,7 @@ WASM isolation constrains guest memory and capabilities. It does not authorize h
 
 Enforce at least:
 
-- Per-invocation and aggregate fuel, wall-clock, memory and output limits.
+- A wall-clock deadline per execution, and memory limits. Fuel, output and host result sizes are not limited.
 - Tool-call throttling where a tool needs it, in the host's dispatcher (the sandbox does not limit the number of host calls).
 - Cancellation of guest execution and cancellation propagation to host calls.
 - Per-call argument validation, authorization and approval.

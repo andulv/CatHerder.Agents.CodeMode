@@ -76,7 +76,7 @@ Render declarations from each tool's JSON Schema. Preserve required properties, 
 
 Scope stored data to the authenticated tenant, user, agent, session and branch as applicable. Follow upstream transaction semantics: commit store changes after successful execution; roll back on failure. Do not confuse rollback of session data with rollback of external tool operations.
 
-Set limits for store size, output size and the number of output items. Retain structured values internally until output is necessary. Support image output only when the agent transport can represent it.
+Set limits for store size. Do not limit output size or items; truncate what the model sees instead. Retain structured values internally until output is necessary. Support image output only when the agent transport can represent it.
 
 ## Compatibility strategy
 

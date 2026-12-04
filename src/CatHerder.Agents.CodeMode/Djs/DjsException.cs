@@ -1,6 +1,6 @@
 namespace CatHerder.Agents.CodeMode.Djs;
 
-public enum DjsErrorKind { Script, Fuel, Timeout, Limit, Sandbox }
+public enum DjsErrorKind { Script, Timeout, Limit, Sandbox }
 
 public sealed class DjsException(DjsErrorKind kind, string message, Exception? innerException = null)
     : Exception(message, innerException)

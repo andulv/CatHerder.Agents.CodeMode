@@ -15,8 +15,6 @@ public sealed record CodeModeOptions
     /// <summary>Experimental: discovery lists contain short descriptions; describeTool retains the full declaration.</summary>
     public bool CompactDiscovery { get; init; }
     public int InlineBudget { get; init; } = 3000;
-    public int MaxOutputChars { get; init; } = 256 * 1024;
-    public int MaxOutputItems { get; init; } = 1024;
     public int MaxStoreValueChars { get; init; } = 256 * 1024;
     public int MaxStoreTotalChars { get; init; } = 1024 * 1024;
     public int MaxModelOutputChars { get; init; } = 40_000;
@@ -25,7 +23,7 @@ public sealed record CodeModeOptions
     {
         ArgumentNullException.ThrowIfNull(Runtime);
         Runtime.Validate();
-        if (MaxImageBytes <= 0 || InlineBudget < 0 || MaxOutputChars <= 0 || MaxOutputItems <= 0 ||
+        if (MaxImageBytes <= 0 || InlineBudget < 0 || 
             MaxStoreValueChars <= 0 || MaxStoreTotalChars < MaxStoreValueChars ||
             MaxModelOutputChars < 256)
             throw new ArgumentOutOfRangeException(nameof(CodeModeOptions));

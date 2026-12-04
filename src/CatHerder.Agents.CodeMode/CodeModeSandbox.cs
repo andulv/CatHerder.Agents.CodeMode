@@ -400,11 +400,8 @@ public sealed class CodeModeSandbox
                     if (args[0].ValueKind == JsonValueKind.True)
                     {
                         var value = args[1].Clone();
-                        var count = value.ValueKind == JsonValueKind.String ? value.GetString()!.Length : value.GetRawText().Length;
-                        if (count > _options.MaxOutputChars - _outputChars)
-                            throw new DjsException(DjsErrorKind.Limit, "Output character limit exceeded.");
                         Value = value;
-                        _valueChars = count;
+                        _valueChars = value.ValueKind == JsonValueKind.String ? value.GetString()!.Length : value.GetRawText().Length;
                     }
                     else if (args[0].ValueKind != JsonValueKind.False) throw new DjsHostException("Invalid script completion.");
                     Completed = true;
@@ -419,10 +416,9 @@ public sealed class CodeModeSandbox
             AddItem(new(value, console), value.Length);
         }
 
+        // No output limits: the result the model sees is truncated (MaxModelOutputChars).
         private void AddItem(CodeModeOutput item, int size)
         {
-            if (Output.Count >= _options.MaxOutputItems || size > _options.MaxOutputChars - _outputChars)
-                throw new DjsException(DjsErrorKind.Limit, "Script output limit exceeded.");
             _outputChars += size;
             Output.Add(item);
         }

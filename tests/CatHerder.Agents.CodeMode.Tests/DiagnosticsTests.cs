@@ -104,18 +104,6 @@ public sealed class DiagnosticsTests
     }
 
     [Fact]
-    public async Task FuelLimitIsClassified()
-    {
-        using var capture = new Capture();
-        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
-        var error = await Assert.ThrowsAsync<DjsException>(() => runtime.ExecuteAsync("while (true) {}",
-            options: new() { Fuel = 10_000 }, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Equal(DjsErrorKind.Fuel, error.Kind);
-        Assert.Equal("fuel", Assert.Single(capture.Spans, x => x.OperationName == "codemode.runtime").GetTagItem("codemode.outcome"));
-        Assert.Equal(0, capture.Active("runtime"));
-    }
-
-    [Fact]
     public async Task SessionWaitAndStoreSizeAreMeasured()
     {
         using var capture = new Capture();

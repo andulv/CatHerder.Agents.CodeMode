@@ -28,7 +28,7 @@ The C# adaptations include the upstream MIT notice in THIRD-PARTY-NOTICES.md.
 | Discovery line | Described only when a callable tool is unlisted (deferred or over the inline budget); Pi always describes it. |
 | Missing tool members | Unknown members may be undefined instead of Pi's diagnostic proxy error. |
 | Prompt | Adapt the intro to djs, JSON transport, session scope and enabled capabilities. Do not advertise unavailable APIs. |
-| Errors | Keep safe dispatcher error messages and redact unexpected host exceptions. Error stack and exact JS error classes are not identical. Call cancellation is cooperative. |
+| Errors | Tool exception messages reach the script, as they reach the model on a direct call. Error stack and exact JS error classes are not identical. Call cancellation is cooperative. |
 | Output | Estimated character-based token budget, not exact tokenization. No implicit temp files for long output or images. |
 | Images | Opt-in. Signature checks are not complete decoding. Verify live provider handling; do not send images through incompatible text-only transports. |
 | models.* | Deferred. Requires explicit model catalogue, credential and quota integration. |

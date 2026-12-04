@@ -51,7 +51,6 @@ public static class CodeModeDiagnostics
     internal static string Outcome(DjsErrorKind kind) => kind switch
     {
         DjsErrorKind.Script => "script_error",
-        DjsErrorKind.Fuel => "fuel",
         DjsErrorKind.Timeout => "timeout",
         DjsErrorKind.Limit => "limit",
         _ => "sandbox_error"

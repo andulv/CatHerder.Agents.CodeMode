@@ -75,9 +75,9 @@ Pass a new CodeModeSession per session or branch to obtain an in-memory transact
 
 ## Limits
 
-CodeModeOptions configures output, store and inline declaration limits. DjsOptions configures time, fuel, heap, WASM memory, source and bridge message size. The number of host calls, total or concurrent, is not limited: fuel and the deadline bound a script, and the host's dispatcher owns tool policy (add throttling there if a tool needs it). A script may request a smaller timeout and output budget via its first-line @options directive. It cannot raise the host's limits.
+CodeModeOptions configures the model output truncation (MaxModelOutputChars), store and inline declaration limits. DjsOptions configures time, heap, WASM memory and source size. Fuel (CPU work), the number of host calls (total or concurrent), the script's output and the size of host results are not limited: the deadline stops a runaway script, and the host's dispatcher owns tool policy (add throttling there if a tool needs it). A script may request a smaller timeout and output budget via its first-line @options directive. It cannot raise the host's limits.
 
-Current defaults are deliberately conservative. They are not Pi's exact defaults. Output tokens are estimated at four characters per token; truncated content is not written to a temporary file. The host must bound tool response sizes before serialization and enforce aggregate admission limits, including tool operations that ignore cancellation.
+The model sees the script output truncated to MaxModelOutputChars (head and tail are kept). Output tokens are estimated at four characters per token; truncated content is not written to a temporary file. A tool's exception message reaches the script, as it would reach the model on a direct call; the dispatcher should not put secrets in exception messages.
 
 ## Implemented scope and differences
 
@@ -89,7 +89,7 @@ Optional image() output is available for providers supporting multimodal functio
 
 ## Tests
 
-The tests cover the original djs viability probe, runtime round trips with Unicode and structured data, parallel calls, cancellation, fuel limits, unlimited host calls, fresh VM isolation, the scripting API, discovery, output, store rollback, early exit, deferred exposure, and the Microsoft.Extensions.AI/MAF invocation path using a deterministic fake client. The GitHub Actions workflow builds and tests the solution on Linux x64.
+The tests cover the original djs viability probe, runtime round trips with Unicode and structured data, parallel calls, cancellation, the deadline, unlimited CPU work, host calls, output and host result size, fresh VM isolation, the scripting API, discovery, output, store rollback, early exit, deferred exposure, and the Microsoft.Extensions.AI/MAF invocation path using a deterministic fake client. The GitHub Actions workflow builds and tests the solution on Linux x64.
 
 ## Image output
 
@@ -101,7 +101,7 @@ var tools = CodeModeFunction.CreateLoadout(runtime, catalogue, dispatcher,
     session: new CodeModeSession());
 ```
 
-The script can call `image(dataUrl)`, `image({ image_url: dataUrl })`, or `image({ type: "image", data: base64, mimeType: "image/png" })`. It cannot retrieve a remote URL. The host checks base64, media signatures, per-image bytes and the aggregate output limit. It detects the media type from the bytes rather than trusting the declared type. These checks do not constitute full image decoding or validation.
+The script can call `image(dataUrl)`, `image({ image_url: dataUrl })`, or `image({ type: "image", data: base64, mimeType: "image/png" })`. It cannot retrieve a remote URL. The host checks base64, media signatures and per-image bytes. It detects the media type from the bytes rather than trusting the declared type. These checks do not constitute full image decoding or validation.
 
 With image output, CodeModeFunction returns a collection of AIContent items including DataContent. Without images it continues to return a string. Do not enable images for Chat Completions or other transports unless you have verified that the adapter forwards image function results correctly. The Microsoft.Extensions.AI.OpenAI 10.11.1 Responses adapter has explicit support for IEnumerable<AIContent> function results. Test with the actual model before deployment.
 
@@ -117,7 +117,7 @@ The declared Promise<T> uses AIFunction.ReturnJsonSchema (or CodeModeTool.Output
 
 - A dispatcher that returns an object such as `new { value = 42 }` lets scripts read `result.value`.
 - A dispatcher that returns the string `"{\"value\":42}"` gives scripts a string, not an object. Use a string schema or correct the dispatcher.
-- A missing schema is described as unknown. A null return is JSON null. Exceptions are recoverable host errors (unless the enclosing execution is cancelled).
+- A missing schema is described as unknown. A null return is JSON null. Exceptions are recoverable host errors whose message reaches the script (unless the enclosing execution is cancelled).
 
 On mode lists resolved return types for directly declared tools, since native function declarations may omit the return schema. The original AIFunction remains unchanged. For now, correct the function's return schema at the host boundary rather than adding an independent override.
 

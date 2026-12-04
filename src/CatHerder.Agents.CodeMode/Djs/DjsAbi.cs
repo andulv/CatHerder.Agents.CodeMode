@@ -15,7 +15,7 @@ internal enum DjsOp
     Result = 42, Outcome = 43, HostCall = 44, HostCallInfo = 45, NewHostCalls = 46, PromiseState = 48, Resolve = 49
 }
 
-internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
+internal sealed class DjsAbi(Function dispatch, Memory memory)
 {
     public const int Version = 18;
     private const int LayoutHash = 948751899;
@@ -34,16 +34,15 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
     public void Stage(ReadOnlySpan<byte> data)
         => Write(Op(DjsOp.Staging, data.Length), data);
 
-    public byte[] Out(int maxBytes)
+    public byte[] Out()
     {
         var pointer = Op(DjsOp.OutPointer);
         var length = Op(DjsOp.OutLength);
-        if (length < 0 || length > maxBytes)
-            throw new DjsException(DjsErrorKind.Limit, "Guest output exceeds the bridge limit.");
+        if (length < 0) throw new DjsException(DjsErrorKind.Sandbox, "Invalid guest output.");
         return length == 0 ? [] : memory.GetSpan(pointer, length).ToArray();
     }
 
-    public string ErrorText() => Encoding.UTF8.GetString(Out(checked(maxChars * 4)));
+    public string ErrorText() => Encoding.UTF8.GetString(Out());
 
     public void CheckLayout(int vm)
     {
@@ -55,7 +54,7 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
     public string ReadHandleString(int vm, int handle)
     {
         Op(DjsOp.HandleBits, vm, handle);
-        var bits = Out(8);
+        var bits = Out();
         if (bits.Length != 8) throw InvalidValue();
         return ReadString(vm, Word(bits, 0), unchecked((uint)Word(bits, 4)));
     }
@@ -67,30 +66,30 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
         var arena = Arena(vm);
         if (offset < 0 || offset > arena.Length - 16) throw InvalidValue();
         var expected = Word(arena, offset + 8);
-        if (expected < 0 || expected > maxChars)
-            throw new DjsException(DjsErrorKind.Limit, "Guest message exceeds the character limit.");
+        if (expected < 0) throw InvalidValue();
         var result = new StringBuilder(expected);
         var pending = new Stack<int>();
         pending.Push(offset);
         var visits = 0;
         while (pending.TryPop(out var cell))
         {
-            if (++visits > 2L * maxChars + 1024 || cell < 0 || cell > arena.Length - 16)
+            // Consistency checks against the declared length (a corrupt heap must not loop).
+            if (++visits > 2L * expected + 1024 || cell < 0 || cell > arena.Length - 16)
                 throw InvalidValue();
             var kind = arena[cell];
             var count = Word(arena, cell + 8);
-            if (count < 0 || count > maxChars) throw InvalidValue();
+            if (count < 0 || count > expected) throw InvalidValue();
             switch (kind)
             {
                 case 2: // Str8
                 case 3: // Str16
-                    AppendFlat(arena, result, cell, 0, count);
+                    AppendFlat(arena, result, expected, cell, 0, count);
                     break;
                 case 4: // Rope
                     var flags = BinaryPrimitives.ReadUInt16LittleEndian(arena.Slice(cell + 2, 2));
                     var left = Word(arena, checked(cell + 16));
                     if ((flags & 4) != 0) // append rope
-                        AppendFlat(arena, result, left, 0, count);
+                        AppendFlat(arena, result, expected, left, 0, count);
                     else if ((flags & 2) != 0) // flattened rope
                         pending.Push(left);
                     else
@@ -100,7 +99,7 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
                     }
                     break;
                 case 22: // Slice of a flat one-byte string
-                    AppendFlat(arena, result, Word(arena, checked(cell + 16)),
+                    AppendFlat(arena, result, expected, Word(arena, checked(cell + 16)),
                         Word(arena, checked(cell + 20)), count);
                     break;
                 default:
@@ -111,10 +110,10 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
         return result.ToString();
     }
 
-    private void AppendFlat(ReadOnlySpan<byte> arena, StringBuilder result, int cell, int start, int count)
+    private static void AppendFlat(ReadOnlySpan<byte> arena, StringBuilder result, int expected, int cell, int start, int count)
     {
         if (cell < 0 || cell > arena.Length - 16 || start < 0 || count < 0 ||
-            count > maxChars - result.Length || arena[cell] is not (2 or 3))
+            count > expected - result.Length || arena[cell] is not (2 or 3))
             throw InvalidValue();
         var width = arena[cell] == 2 ? 1 : 2;
         var units = Word(arena, cell + 8);
@@ -139,8 +138,6 @@ internal sealed class DjsAbi(Function dispatch, Memory memory, int maxChars)
 
     public int DecodeString(int vm, string value)
     {
-        if (value.Length > maxChars)
-            throw new DjsException(DjsErrorKind.Limit, "Host message exceeds the character limit.");
         // DJW v1 STR_UTF16: exact UTF-16 units, including lone surrogates.
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);

@@ -55,14 +55,16 @@ public sealed class DjsRuntimeTests
     }
 
     [Fact]
-    public async Task ToolErrorsCanBeCaughtWithoutLeakingInternalDetails()
+    public async Task ToolErrorsReachTheScriptWithTheirMessage()
     {
+        // As with a direct tool call, the model sees why a call failed.
         using var runtime = new DjsRuntime(WasmPath());
+        var message = "old_string was not found in /a.txt. " + new string('x', 600);
         var result = await runtime.ExecuteAsync("""
             try { await callHost("fail", {}); } catch (e) { return e.message; }
-            """, (_, _, _) => throw new InvalidOperationException("internal secret"),
+            """, (_, _, _) => throw new ArgumentException(message),
             cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal("Host operation failed.", result.GetString());
+        Assert.Equal(message, result.GetString());
     }
 
     [Fact]
@@ -77,18 +79,36 @@ public sealed class DjsRuntimeTests
     }
 
     [Fact]
-    public async Task FuelLimit()
+    public async Task CpuWorkIsNotLimitedAndTheDeadlineStopsARunawayScript()
     {
         using var runtime = new DjsRuntime(WasmPath());
+        var ct = TestContext.Current.CancellationToken;
+        // Well beyond the removed fuel limits (a 10M loop used to stop after ~30 ms).
+        var sum = await runtime.ExecuteAsync("let x = 0; for (let i = 0; i < 2e7; i++) x += 1; return x;",
+            cancellationToken: ct);
+        Assert.Equal(20_000_000, sum.GetInt32());
         var error = await Assert.ThrowsAsync<DjsException>(() => runtime.ExecuteAsync("while (true) {}",
-            options: new() { Fuel = 10_000 }, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Equal(DjsErrorKind.Fuel, error.Kind);
+            options: new() { Timeout = TimeSpan.FromMilliseconds(500) }, cancellationToken: ct));
+        Assert.Equal(DjsErrorKind.Timeout, error.Kind);
+    }
+
+    [Fact]
+    public async Task LargeHostResultsReachTheScript()
+    {
+        // Beyond the removed 1M-character bridge limit.
+        using var runtime = new DjsRuntime(WasmPath());
+        var result = await runtime.ExecuteAsync("""
+            const text = await callHost("big", null);
+            return text.length;
+            """, (_, _, _) => ValueTask.FromResult(JsonSerializer.SerializeToElement(new string('x', 3_000_000))),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(3_000_000, result.GetInt32());
     }
 
     [Fact]
     public async Task ManyHostCallsAreNotLimited()
     {
-        // Beyond the removed limits (100 per script, 16 at once): fuel and the deadline bound scripts.
+        // Beyond the removed limits (100 per script, 16 at once): the deadline bounds scripts.
         using var runtime = new DjsRuntime(WasmPath());
         var peak = 0;
         var inFlight = 0;

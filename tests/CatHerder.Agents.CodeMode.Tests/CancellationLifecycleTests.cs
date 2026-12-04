@@ -77,7 +77,7 @@ public sealed class CancellationLifecycleTests
         var ready = Signal();
         var run = Task.Run(() => runtime.ExecuteAsync("await callHost('ready',null); while(true) {}",
             (_, _, _) => { ready.TrySetResult(); return ValueTask.FromResult(JsonSerializer.SerializeToElement(0)); },
-            new() { Fuel = int.MaxValue, WasmFuel = ulong.MaxValue, Timeout = Watchdog }, cancel.Token), Ct);
+            new() { Timeout = Watchdog }, cancel.Token), Ct);
         try
         {
             await ready.Task.WaitAsync(Watchdog, Ct);

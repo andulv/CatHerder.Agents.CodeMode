@@ -141,15 +141,20 @@ public sealed class CodeModeSandboxTests
     }
 
     [Fact]
-    public async Task OutputLimitKeepsPartialOutput()
+    public async Task OutputIsNotLimitedButTheModelSeesATruncatedResult()
     {
+        // Beyond the removed limits (1,024 output items, 256k characters).
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
-        var sandbox = new CodeModeSandbox(runtime, [], new() { MaxOutputItems = 1 });
-        var result = await sandbox.ExecuteAsync("text('first'); text('second');", NoCalls,
-            cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(result.Ok);
-        Assert.Equal(DjsErrorKind.Limit, result.Error!.Kind);
-        Assert.Equal("first", Assert.Single(result.Output).Text);
+        var sandbox = new CodeModeSandbox(runtime, []);
+        var result = await sandbox.ExecuteAsync("""
+            for (let i = 0; i < 1500; i++) console.log("line", i);
+            return "y".repeat(300000);
+            """, NoCalls, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(1500, result.Output.Count);
+        var model = result.FormatForModel();
+        Assert.Equal(40_000, model.Length);
+        Assert.Contains("[output truncated]", model);
     }
 
     [Fact]
