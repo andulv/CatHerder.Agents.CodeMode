@@ -4,12 +4,30 @@ namespace CatHerder.Agents.CodeMode;
 
 /// <summary>
 /// Optional in-memory session store. Create one instance per authorized agent session/branch.
-/// For durable or branched state, manage snapshots and apply CodeModeStoreWrites in the host instead.
+/// A host that persists the agent session can carry the values along: <see cref="Snapshot"/> after a
+/// run, <see cref="Restore"/> when the session (or a successor session) is loaded.
 /// </summary>
 public sealed class CodeModeSession
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, JsonElement> _values = new(StringComparer.Ordinal);
+
+    /// <summary>The current values, keyed by name (copies; safe to serialize).</summary>
+    public IReadOnlyDictionary<string, JsonElement> Snapshot()
+        => _values.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
+
+    /// <summary>Replaces the values (copies are kept). A null snapshot clears the store.</summary>
+    public void Restore(IReadOnlyDictionary<string, JsonElement>? values)
+    {
+        _values.Clear();
+        if (values is null) return;
+        foreach (var (key, value) in values)
+        {
+            if (value.ValueKind == JsonValueKind.Undefined)
+                throw new ArgumentException("Store values must be JSON.", nameof(values));
+            _values[key] = value.Clone();
+        }
+    }
 
     public async Task<CodeModeResult> ExecuteAsync(CodeModeSandbox sandbox, string code,
         CodeModeToolDispatcher dispatcher, CancellationToken cancellationToken = default)

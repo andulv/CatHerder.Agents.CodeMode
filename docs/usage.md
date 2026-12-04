@@ -71,7 +71,7 @@ Constructing CodeModeFunction directly lists every non-deferred tool as a script
 
 ## Session store
 
-Pass a new CodeModeSession per session or branch to obtain an in-memory transactional store. Omit it for script-local state. For persistent state, use CodeModeSandbox directly with the host's JSON snapshot and apply StoreWrites only when Ok is true. External tool side effects are not rolled back.
+Pass a new CodeModeSession per session or branch to obtain an in-memory transactional store. Omit it for script-local state. To persist the values with the agent session (so they survive a reload, a model switch or a new session), call CodeModeSession.Snapshot() after a run and Restore(values) when the session or its successor is loaded; the values are plain JSON. For any other arrangement, use CodeModeSandbox directly with the host's JSON snapshot and apply StoreWrites only when Ok is true. External tool side effects are not rolled back.
 
 ## Limits
 

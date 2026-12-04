@@ -71,6 +71,30 @@ public sealed class CodeModeFunctionTests
     }
 
     [Fact]
+    public async Task SessionValuesSurviveASnapshotAndRestore()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var ct = TestContext.Current.CancellationToken;
+        var first = new CodeModeSession();
+        var one = new CodeModeFunction(runtime, [], CodeModeFunction.InvokeDirectAsync, session: first);
+        await one.InvokeAsync(new() { ["code"] = "store('cursor', {page: 2, ids: [4, 9]}); store('gone', 1); store('gone', undefined);" }, ct);
+        var snapshot = first.Snapshot();
+
+        // A reloaded conversation: a new session, restored from the persisted snapshot.
+        var second = new CodeModeSession();
+        second.Restore(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(snapshot)));
+        var two = new CodeModeFunction(runtime, [], CodeModeFunction.InvokeDirectAsync, session: second);
+        var result = Assert.IsType<string>(await two.InvokeAsync(new()
+        {
+            ["code"] = "return [load('cursor').page, load('cursor').ids[1], load('gone') === undefined];"
+        }, ct));
+        Assert.Contains("[2,9,true]", result);
+
+        second.Restore(null);
+        Assert.Empty(second.Snapshot());
+    }
+
+    [Fact]
     public void ExposureModesPreserveDirectTools()
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
