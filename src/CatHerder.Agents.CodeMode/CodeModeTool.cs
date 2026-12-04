@@ -11,8 +11,10 @@ namespace CatHerder.Agents.CodeMode;
 public sealed record CodeModeTool(string Name, string Description, JsonElement InputSchema = default,
     JsonElement OutputSchema = default, string? Namespace = null, bool Deferred = false,
     string? NamespaceDescription = null, string? NamespaceInstructions = null,
-    IReadOnlyList<string>? NamespaceAliases = null, IReadOnlyList<string>? Guidelines = null,
-    bool Declared = false);
+    IReadOnlyList<string>? NamespaceAliases = null, IReadOnlyList<string>? Guidelines = null)
+{
+    public bool Declared { get; init; }
+}
 
 public delegate ValueTask<JsonElement> CodeModeToolDispatcher(
     CodeModeTool tool, JsonElement arguments, CancellationToken cancellationToken);

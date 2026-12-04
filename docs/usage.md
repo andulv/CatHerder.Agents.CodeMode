@@ -110,3 +110,13 @@ No temporary files are written by this feature. File access remains an explicit 
 ## Diagnostics
 
 See [CodeMode diagnostics](diagnostics.md) for the ActivitySource, Meter, trace hierarchy and resource measurements. The host controls collection and export.
+
+## Nested return values
+
+The declared Promise<T> uses AIFunction.ReturnJsonSchema (or CodeModeTool.OutputSchema for the low-level API). The dispatcher must return the actual JSON-compatible value described by that schema. CodeMode serializes the returned value; it does not parse strings as JSON objects, coerce types, or validate every return value against the schema. An object schema does not make a text-returning MCP adapter return an object. The host must extract structured MCP results or declare a string result.
+
+- A dispatcher that returns an object such as `new { value = 42 }` lets scripts read `result.value`.
+- A dispatcher that returns the string `"{\"value\":42}"` gives scripts a string, not an object. Use a string schema or correct the dispatcher.
+- A missing schema is described as unknown. A null return is JSON null. Exceptions are recoverable host errors (unless the enclosing execution is cancelled).
+
+On mode lists resolved return types for directly declared tools, since native function declarations may omit the return schema. The original AIFunction remains unchanged. For now, correct the function's return schema at the host boundary rather than adding an independent override.

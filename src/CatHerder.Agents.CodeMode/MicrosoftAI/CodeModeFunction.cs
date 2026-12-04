@@ -60,8 +60,10 @@ public sealed class CodeModeFunction : AIFunction
         _sandbox = new CodeModeSandbox(runtime, snapshot.Select(t => new CodeModeTool(
             t.Function.Name, t.Function.Description, t.Function.JsonSchema,
             t.Function.ReturnJsonSchema ?? default, t.Namespace, t.Exposure == CodeModeExposure.Deferred,
-            t.NamespaceDescription, t.NamespaceInstructions, t.NamespaceAliases, t.Guidelines,
-            Declared: directToolsDeclared && t.Exposure == CodeModeExposure.Direct)), options);
+            t.NamespaceDescription, t.NamespaceInstructions, t.NamespaceAliases, t.Guidelines)
+        {
+            Declared = directToolsDeclared && t.Exposure == CodeModeExposure.Direct
+        }), options);
         _description = _sandbox.CreateDescription(session is not null);
     }
 

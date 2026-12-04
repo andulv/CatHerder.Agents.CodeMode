@@ -98,7 +98,7 @@ public sealed class CodeModeFunctionTests
 
         var on = CodeModeFunction.CreateLoadout(runtime, tools, CodeModeFunction.InvokeDirectAsync, CodeModeMode.On);
         var codemode = Assert.IsType<CodeModeFunction>(on[^1]);
-        Assert.Contains("Declared tools that scripts can also call, with the same arguments: `double_value`.", codemode.Description);
+        Assert.Contains("`double_value` → `number`", codemode.Description);
         Assert.DoesNotContain("Double an integer.", codemode.Description);
         Assert.Contains("### `seven`", codemode.Description);
         Assert.DoesNotContain("searchTools", codemode.Description);
@@ -112,5 +112,51 @@ public sealed class CodeModeFunctionTests
             CodeModeFunction.InvokeDirectAsync, CodeModeMode.Only)));
         Assert.Contains("### `double_value`\nDouble an integer.", only.Description);
         Assert.DoesNotContain("Declared tools", only.Description);
+    }
+    [Fact]
+    public void DeclaredFlagPreservesOriginalPositionalRecordContract()
+    {
+        var tool = new CodeModeTool("read", "Read", default, default, null, false, null, null, null, null)
+        { Declared = true };
+        var (name, description, input, output, ns, deferred, nsDescription, instructions, aliases, guidelines) = tool;
+        Assert.Equal("read", name);
+        Assert.Equal("Read", description);
+        Assert.True(tool.Declared);
+        Assert.True((tool with { Description = "New" }).Declared);
+        Assert.NotEqual(tool, tool with { Declared = false });
+    }
+
+    [Fact]
+    public async Task OnModeMapsAliasAndDescribesReturnType()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var direct = AIFunctionFactory.Create(() => "text", "read-doc", "Read a document.");
+        var hidden = AIFunctionFactory.Create(() => 7, "hidden", "Read hidden number.");
+        var loadout = CodeModeFunction.CreateLoadout(runtime,
+            [new(direct), new(hidden, Exposure: CodeModeExposure.Deferred)],
+            CodeModeFunction.InvokeDirectAsync, CodeModeMode.On, new() { InlineBudget = 0 });
+        Assert.Same(direct, loadout[0]);
+        var fn = Assert.IsType<CodeModeFunction>(loadout[1]);
+        Assert.Contains("`read_doc` (direct name: `read-doc`) → `string`", fn.Description);
+        Assert.Contains("searchTools", fn.Description);
+        var result = Assert.IsType<string>(await fn.InvokeAsync(new()
+        { ["code"] = "return (await tools.read_doc({})) + (await tools.hidden({}));" },
+            TestContext.Current.CancellationToken));
+        Assert.Contains("text7", result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatcherReturnsActualValueNotAdvertisedShape(bool mismatch)
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var tool = AIFunctionFactory.Create(() => new { value = 42 }, "read", "Read structured data.");
+        var fn = new CodeModeFunction(runtime, [new(tool)],
+            (_, _, _, _) => ValueTask.FromResult<object?>(mismatch ? "{\"value\":42}" : new { value = 42 }));
+        var result = Assert.IsType<string>(await fn.InvokeAsync(new()
+        { ["code"] = "const x=await tools.read({}); return [typeof x, x.value ?? null];" },
+            TestContext.Current.CancellationToken));
+        Assert.Contains(mismatch ? "[\"string\",null]" : "[\"object\",42]", result);
     }
 }

@@ -51,9 +51,11 @@ public sealed class CodeModeSandbox
         var shown = SelectInline(groups);
         var listable = groups.Sum(g => g.Entries.Length);
         var unlisted = shown.Count < listable || _catalog.Entries.Any(e => e.Tool.Deferred);
-        var declared = _catalog.Entries.Where(e => e.Tool.Declared).Select(e => $"`{e.Id}`").ToArray();
+        var declared = _catalog.Entries.Where(e => e.Tool.Declared).Select(e =>
+            $"`{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (direct name: `{e.Tool.Name}`)") +
+            $" → `{SchemaDeclaration.Render(e.Tool.OutputSchema)}`").ToArray();
         // The limits a script may lower with @options; the example shows the host's values.
-        var options = $"{{\"max_output_tokens\": {_options.MaxModelOutputChars / 4}, \"timeout_ms\": {(long)_options.Runtime.Timeout.TotalMilliseconds}}}";
+        var options = FormattableString.Invariant($"{{\"max_output_tokens\": {_options.MaxModelOutputChars / 4}, \"timeout_ms\": {Math.Max(1L, (long)_options.Runtime.Timeout.TotalMilliseconds)}}}");
         var sections = new List<string>
         {
             $$"""
@@ -68,7 +70,7 @@ public sealed class CodeModeSandbox
             + (unlisted ? "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools." : "")
         };
         if (declared.Length > 0)
-            sections.Add("Declared tools that scripts can also call, with the same arguments: " + string.Join(", ", declared) + ".");
+            sections.Add("Declared tools that scripts can also call, with the same arguments; arrows show resolved return types: " + string.Join(", ", declared) + ".");
         if (groups.Length == 0) return string.Join("\n\n", sections);
         var catalogue = new List<string> { "Script-only tools (call them inside a codemode script as `tools.<name>(args)`, not as direct tool calls):" };
         foreach (var group in groups)
