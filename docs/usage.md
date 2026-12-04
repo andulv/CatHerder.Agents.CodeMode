@@ -62,10 +62,12 @@ The tool is called codemode. Standard AIFunction transport accepts a JSON object
 ## Exposure
 
 - Off: expose direct tools only.
-- On: expose direct tools and codemode.
-- Only: expose codemode only.
+- On: expose direct tools and codemode. The codemode description names the direct tools in one line ("Declared tools that scripts can also call") instead of repeating their declarations, so On costs little more than the fixed description.
+- Only: expose codemode only. Its description lists the direct tools as script-only tools.
 
-A tool can have Direct, CodeMode or Deferred exposure. Deferred tools remain discoverable through ALL_TOOLS and discovery functions, but do not appear in the codemode description. The initial inline description budget is 3000 estimated tokens. A namespace can group tools.
+A tool can have Direct, CodeMode or Deferred exposure. Deferred tools remain discoverable through ALL_TOOLS and discovery functions, but do not appear in the codemode description. The initial inline description budget is 3000 estimated tokens. A namespace can group tools. The description mentions the discovery functions only when a callable tool is unlisted (deferred, or over the inline budget). Its `@options` example shows the host's limits, which a script can only lower.
+
+Constructing CodeModeFunction directly lists every non-deferred tool as a script-only tool. Use CreateLoadout(On) when the same tools are also declared to the model.
 
 ## Session store
 

@@ -87,4 +87,30 @@ public sealed class CodeModeFunctionTests
         Assert.Contains("double_value", only.Description);
         Assert.DoesNotContain("Deferred tool", only.Description);
     }
+
+    [Fact]
+    public async Task OnModeNamesDeclaredToolsWithoutRepeatingTheirDeclarations()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var direct = DoubleTool();
+        var scriptOnly = AIFunctionFactory.Create(() => 7, "seven", "Return seven.");
+        CodeModeFunctionTool[] tools = [new(direct), new(scriptOnly, Exposure: CodeModeExposure.CodeMode)];
+
+        var on = CodeModeFunction.CreateLoadout(runtime, tools, CodeModeFunction.InvokeDirectAsync, CodeModeMode.On);
+        var codemode = Assert.IsType<CodeModeFunction>(on[^1]);
+        Assert.Contains("Declared tools that scripts can also call, with the same arguments: `double_value`.", codemode.Description);
+        Assert.DoesNotContain("Double an integer.", codemode.Description);
+        Assert.Contains("### `seven`", codemode.Description);
+        Assert.DoesNotContain("searchTools", codemode.Description);
+        var output = Assert.IsType<string>(await codemode.InvokeAsync(new()
+        {
+            ["code"] = "return (await tools.double_value({value:21})) + (await tools.seven({}));"
+        }, TestContext.Current.CancellationToken));
+        Assert.Contains("49", output);
+
+        var only = Assert.IsType<CodeModeFunction>(Assert.Single(CodeModeFunction.CreateLoadout(runtime, tools,
+            CodeModeFunction.InvokeDirectAsync, CodeModeMode.Only)));
+        Assert.Contains("### `double_value`\nDouble an integer.", only.Description);
+        Assert.DoesNotContain("Declared tools", only.Description);
+    }
 }

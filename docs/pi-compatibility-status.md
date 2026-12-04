@@ -24,7 +24,8 @@ The C# adaptations include the upstream MIT notice in THIRD-PARTY-NOTICES.md.
 | Declaration renderer | Bounded recursion, reference expansion and node counts. JSON literal formatting and extreme/malformed schemas may differ. Not a schema validator. |
 | Discovery | .NET regex word segmentation rather than Intl.Segmenter for non-ASCII text. Search limits remain host-controlled. |
 | Name collisions | Reject ambiguous normalized tool aliases rather than selecting the first tool. |
-| Direct tools in On mode | Preserve the original AIFunction instance; do not rewrite its description or wrap its identity. |
+| Direct tools in On mode | Preserve the original AIFunction instance; do not rewrite its description or wrap its identity. Pi appends a script-call line to each declared tool; here the codemode description names the declared tools in one line instead. Neither repeats their declarations. |
+| Discovery line | Described only when a callable tool is unlisted (deferred or over the inline budget); Pi always describes it. |
 | Missing tool members | Unknown members may be undefined instead of Pi's diagnostic proxy error. |
 | Prompt | Adapt the intro to djs, JSON transport, session scope and enabled capabilities. Do not advertise unavailable APIs. |
 | Errors | Keep safe dispatcher error messages and redact unexpected host exceptions. Error stack and exact JS error classes are not identical. Call cancellation is cooperative. |

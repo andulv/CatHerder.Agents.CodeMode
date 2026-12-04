@@ -37,26 +37,61 @@ public sealed class CodeModeSandbox
     private static JsonElement CloneSchema(JsonElement schema)
         => schema.ValueKind == JsonValueKind.Undefined ? default : schema.Clone();
 
+    /// <summary>
+    /// The model-facing description. It lists the tools that are neither deferred nor declared
+    /// directly, within the inline budget; declared tools are named in one line. The discovery
+    /// globals are described only when some callable tool is not listed and not declared.
+    /// </summary>
     public string CreateDescription(bool persistentStore = false)
     {
+        var groups = _catalog.Entries.Where(e => !e.Tool.Deferred && !e.Tool.Declared)
+            .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (Name: g.Key, Entries: g.Select(e => (Entry: e,
+                Section: $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
+        var shown = SelectInline(groups);
+        var listable = groups.Sum(g => g.Entries.Length);
+        var unlisted = shown.Count < listable || _catalog.Entries.Any(e => e.Tool.Deferred);
+        var declared = _catalog.Entries.Where(e => e.Tool.Declared).Select(e => $"`{e.Id}`").ToArray();
+        // The limits a script may lower with @options; the example shows the host's values.
+        var options = $"{{\"max_output_tokens\": {_options.MaxModelOutputChars / 4}, \"timeout_ms\": {(long)_options.Runtime.Timeout.TotalMilliseconds}}}";
         var sections = new List<string>
         {
-            """
+            $$"""
             Run JavaScript that calls other tools. Pass raw JavaScript in the code string, not a Markdown code fence, run as an async function body in a djs sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.
             - `await tools.<name>({ ...args })` resolves to a JSON-compatible value and rejects with an Error on failure. Calls still running when the script ends receive cancellation.
-            - Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 30000}`
+            - Optional first line, only to lower these limits: `// @options: {{options}}`
             - Use codemode to batch independent tool calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.
             """,
             "Globals:\n- `text(value)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block."
             + (_options.EnableImages ? "\n- `image(dataUrlOrImageBlock)` adds an inline image. Use base64 data URLs or image blocks; remote URLs are not supported." : "")
             + (persistentStore ? "\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls." : "\n- `store(key, value)` and `load(key)` keep JSON values during this script.")
-            + "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools."
+            + (unlisted ? "\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools." : "")
         };
-        var groups = _catalog.Entries.Where(e => !e.Tool.Deferred)
-            .GroupBy(e => e.Tool.Namespace ?? "").OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => (Name: g.Key, Entries: g.Select(e => (Entry: e,
-                Section: $"### `{e.Id}`" + (e.Id == e.Tool.Name ? "" : $" (`{e.Tool.Name}`)") + "\n" + e.Description.Trim())).ToArray())).ToArray();
+        if (declared.Length > 0)
+            sections.Add("Declared tools that scripts can also call, with the same arguments: " + string.Join(", ", declared) + ".");
         if (groups.Length == 0) return string.Join("\n\n", sections);
+        var catalogue = new List<string> { "Script-only tools (call them inside a codemode script as `tools.<name>(args)`, not as direct tool calls):" };
+        foreach (var group in groups)
+        {
+            var visible = group.Entries.Where(e => shown.Contains(e.Entry.Id)).ToArray();
+            if (group.Name.Length > 0)
+            {
+                var listing = visible.Length == group.Entries.Length ? "" : visible.Length == 0
+                    ? " (tools not listed)" : " (some tools not listed)";
+                var summary = group.Entries[0].Entry.Tool.NamespaceDescription?.Trim();
+                catalogue.Add("## " + group.Name + listing + (string.IsNullOrEmpty(summary) ? "" : "\n" + summary));
+            }
+            else if (visible.Length < group.Entries.Length)
+                catalogue.Add("(some tools not listed)");
+            catalogue.AddRange(visible.Select(e => e.Section));
+        }
+        sections.Add(string.Join("\n\n", catalogue));
+        return string.Join("\n\n", sections);
+    }
+
+    /// <summary>Round-robin across groups, shortest sections first, within the inline token budget.</summary>
+    private HashSet<string> SelectInline((string Name, (CodeModeCatalog.Entry Entry, string Section)[] Entries)[] groups)
+    {
         var queues = groups.Select(g => new Queue<(CodeModeCatalog.Entry Entry, string Section)>(
             g.Entries.OrderBy(e => e.Section.Length))).ToArray();
         var remaining = _options.InlineBudget;
@@ -76,21 +111,7 @@ public sealed class CodeModeSandbox
                 active = true;
             }
         }
-        var catalogue = new List<string> { "Nested tools:" };
-        foreach (var group in groups)
-        {
-            var visible = group.Entries.Where(e => shown.Contains(e.Entry.Id)).ToArray();
-            if (group.Name.Length > 0)
-            {
-                var listing = visible.Length == group.Entries.Length ? "" : visible.Length == 0
-                    ? " (tools not listed)" : " (some tools not listed)";
-                var summary = group.Entries[0].Entry.Tool.NamespaceDescription?.Trim();
-                catalogue.Add("## " + group.Name + listing + (string.IsNullOrEmpty(summary) ? "" : "\n" + summary));
-            }
-            catalogue.AddRange(visible.Select(e => e.Section));
-        }
-        sections.Add(string.Join("\n\n", catalogue));
-        return string.Join("\n\n", sections);
+        return shown;
     }
 
     public async Task<CodeModeResult> ExecuteAsync(string code, CodeModeToolDispatcher dispatcher,

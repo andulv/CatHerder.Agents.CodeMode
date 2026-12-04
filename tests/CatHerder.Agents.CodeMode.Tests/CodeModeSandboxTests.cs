@@ -52,6 +52,24 @@ public sealed class CodeModeSandboxTests
     }
 
     [Fact]
+    public void DescriptionDescribesDiscoveryOnlyWhenSomethingIsUnlistedAndShowsTheHostLimits()
+    {
+        using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());
+        var listed = new CodeModeSandbox(runtime, [ReadTool],
+            new() { Runtime = new() { Timeout = TimeSpan.FromMinutes(10) } }).CreateDescription();
+        Assert.DoesNotContain("searchTools", listed);
+        Assert.Contains("// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 600000}", listed);
+        Assert.Contains("Script-only tools", listed);
+        Assert.Contains("### `read`", listed);
+
+        Assert.Contains("searchTools", new CodeModeSandbox(runtime, [SearchTool, ReadTool]).CreateDescription());
+        var overBudget = new CodeModeSandbox(runtime, [ReadTool with { Namespace = null }, new("other", new string('x', 400))],
+            new() { InlineBudget = 20 }).CreateDescription();
+        Assert.Contains("searchTools", overBudget);
+        Assert.Contains("(some tools not listed)", overBudget);
+    }
+
+    [Fact]
     public async Task StoreIsTransactionalAndLoadReturnsACopy()
     {
         using var runtime = new DjsRuntime(DjsRuntimeTests.WasmPath());

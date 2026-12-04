@@ -38,6 +38,17 @@ public sealed class CodeModeFunction : AIFunction
 
     public CodeModeFunction(DjsRuntime runtime, IEnumerable<CodeModeFunctionTool> tools,
         CodeModeFunctionDispatcher dispatcher, CodeModeOptions? options = null, CodeModeSession? session = null)
+        : this(runtime, tools, dispatcher, options, session, directToolsDeclared: false)
+    {
+    }
+
+    /// <param name="directToolsDeclared">
+    /// True when the host also declares the Direct-exposure tools to the model (On mode): the
+    /// description then names them in one line instead of repeating their declarations.
+    /// </param>
+    private CodeModeFunction(DjsRuntime runtime, IEnumerable<CodeModeFunctionTool> tools,
+        CodeModeFunctionDispatcher dispatcher, CodeModeOptions? options, CodeModeSession? session,
+        bool directToolsDeclared)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(tools);
@@ -49,7 +60,8 @@ public sealed class CodeModeFunction : AIFunction
         _sandbox = new CodeModeSandbox(runtime, snapshot.Select(t => new CodeModeTool(
             t.Function.Name, t.Function.Description, t.Function.JsonSchema,
             t.Function.ReturnJsonSchema ?? default, t.Namespace, t.Exposure == CodeModeExposure.Deferred,
-            t.NamespaceDescription, t.NamespaceInstructions, t.NamespaceAliases, t.Guidelines)), options);
+            t.NamespaceDescription, t.NamespaceInstructions, t.NamespaceAliases, t.Guidelines,
+            Declared: directToolsDeclared && t.Exposure == CodeModeExposure.Direct)), options);
         _description = _sandbox.CreateDescription(session is not null);
     }
 
@@ -108,8 +120,10 @@ public sealed class CodeModeFunction : AIFunction
     }
 
     /// <summary>
-    /// Build the model-visible tool list. Off: direct tools only. On: direct tools plus codemode.
-    /// Only: codemode only. Deferred tools remain discoverable inside scripts, not in the description.
+    /// Build the model-visible tool list. Off: direct tools only. On: direct tools plus codemode;
+    /// the codemode description names the direct tools instead of repeating their declarations.
+    /// Only: codemode only, and its description lists the direct tools. Deferred tools remain
+    /// discoverable inside scripts, not in the description.
     /// </summary>
     public static IReadOnlyList<AITool> CreateLoadout(DjsRuntime runtime,
         IEnumerable<CodeModeFunctionTool> tools, CodeModeFunctionDispatcher dispatcher,
@@ -122,7 +136,8 @@ public sealed class CodeModeFunction : AIFunction
         if (mode != CodeModeMode.Only)
             visible.AddRange(snapshot.Where(t => t.Exposure == CodeModeExposure.Direct).Select(t => t.Function));
         if (mode != CodeModeMode.Off)
-            visible.Add(new CodeModeFunction(runtime, snapshot, dispatcher, options, session));
+            visible.Add(new CodeModeFunction(runtime, snapshot, dispatcher, options, session,
+                directToolsDeclared: mode == CodeModeMode.On));
         return visible.AsReadOnly();
     }
 
